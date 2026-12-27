@@ -1,0 +1,27 @@
+// 로그인된 CLI 확인. 모델은 부르지 않는다. 계정 정보는 읽어도 남기지 않고 됐는지만 돌려준다.
+import { execFile } from 'node:child_process';
+import { claudeCommand, codexScript } from './installed.js';
+
+const run = (file, args, options) => new Promise((resolve) => {
+  execFile(file, args, { windowsHide: true, encoding: 'utf8', timeout: 20_000, ...options }, (error, stdout, stderr) => resolve({ ok: !error, missing: error?.code === 'ENOENT', text: `${stdout}${stderr}` }));
+});
+
+async function claude() {
+  const result = await run(claudeCommand(), ['auth', 'status']);
+  if (result.missing) return { ok: false, why: '설치되어 있지 않음', fix: 'winget install --id Anthropic.ClaudeCode -e' };
+  let loggedIn = result.ok;
+  try { loggedIn = JSON.parse(result.text).loggedIn === true; } catch { /* 옛 버전은 글로 답한다. 종료 코드로 본다 */ }
+  return loggedIn ? { ok: true } : { ok: false, why: '로그인되어 있지 않음', fix: 'claude auth login' };
+}
+
+async function codex() {
+  let script;
+  try { script = codexScript(); } catch { return { ok: false, why: '설치되어 있지 않음', fix: 'npm install -g @openai/codex' }; }
+  const result = await run(process.execPath, [script, 'login', 'status']);
+  return result.ok && !/not logged in/i.test(result.text) ? { ok: true } : { ok: false, why: '로그인되어 있지 않음', fix: 'codex login' };
+}
+
+export async function checkLogins() {
+  const [a, b] = await Promise.all([claude(), codex()]);
+  return { claude: a, codex: b, ...(process.env.HUB_FAKE && { fake: { ok: true } }) };
+}

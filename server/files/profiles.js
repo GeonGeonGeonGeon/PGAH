@@ -1,0 +1,91 @@
+// 담당의 프로필과 기억 파일(8장). data/agents/<프로젝트>/<담당>.md 가 원본이고, 사용자가 손으로 고쳐도 된다.
+// 그래서 통째로 다시 쓰지 않고, 항목을 더하거나 뺄 때 그 줄만 바꾼다.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const RULES_LIMIT = 2000; // 깨울 때 넣는 규칙의 글자 수
+export const SECTION = { rule: '지켜야 할 규칙', fact: '알아낸 사실' };
+const KIND_OF = Object.fromEntries(Object.entries(SECTION).map(([kind, title]) => [title, kind]));
+
+// '- 글' 한 줄과 그 아래 들여 쓴 줄이 항목 하나다. 마지막 (…) 줄은 근거: 파일: 심볼, 심볼; 파일
+export function parseProfile(text) {
+  const out = { area: '', paths: [], rule: [], fact: [] };
+  let kind = null;
+  let item = null;
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    const head = /^#{1,6}\s+(.+?)\s*$/.exec(line);
+    const field = !kind && /^(맡은 영역|경로)\s*:\s*(.*)$/.exec(line);
+    const bullet = kind && /^[-*]\s+(.+?)\s*$/.exec(line);
+    const more = item && /^\s+(\S.*?)\s*$/.exec(line);
+    if (head) { kind = KIND_OF[head[1]] ?? null; item = null; } else if (field) {
+      if (field[1] === '맡은 영역') out.area = field[2].trim(); else out.paths = field[2].split(',').map((value) => value.trim()).filter(Boolean);
+    } else if (bullet) { item = { text: bullet[1], where: [], from: index, to: index }; out[kind].push(item); } else if (more) {
+      const where = /^\((.+)\)$/.exec(more[1]);
+      if (where) item.where = where[1].split(';').map((value) => value.trim()).filter(Boolean); else item.text += ` ${more[1]}`;
+      item.to = index;
+    } else if (line.trim()) item = null;
+  }
+  return out;
+}
+
+const newLine = (text) => (text.includes('\r\n') ? '\r\n' : '\n');
+export const itemLines = ({ text, where }) => [`- ${text}`, ...(where.length ? [`  (${where.join('; ')})`] : [])];
+
+export function addItem(text, kind, item) {
+  const lines = text.split(/\r?\n/);
+  let head = lines.findIndex((line) => new RegExp(`^#{1,6}\\s+${SECTION[kind]}\\s*$`).test(line));
+  if (head < 0) { while (lines.length && !lines.at(-1).trim()) lines.pop(); lines.push('', `## ${SECTION[kind]}`); head = lines.length - 1; }
+  let end = lines.findIndex((line, index) => index > head && /^#{1,6}\s/.test(line));
+  if (end < 0) end = lines.length;
+  let at = end;
+  while (at > head + 1 && !lines[at - 1].trim()) at -= 1;
+  lines.splice(at, end - at, ...itemLines(item), '');
+  return lines.join(newLine(text));
+}
+
+export function removeItem(text, kind, wanted) {
+  const found = parseProfile(text)[kind].find((item) => item.text === wanted);
+  if (!found) return text;
+  const lines = text.split(/\r?\n/);
+  lines.splice(found.from, found.to - found.from + 1);
+  return lines.join(newLine(text));
+}
+
+const NOTE = '> 손으로 고쳐도 됩니다. `- ` 로 시작하는 줄 하나가 기억 하나이고, 아래의 (파일: 이름) 이 근거입니다. 줄 번호는 쓰지 않습니다.';
+export const blank = ({ title, area, paths }) => [`# ${title}`, '', `맡은 영역: ${area.replace(/\s+/g, ' ')}`, `경로: ${paths.join(', ')}`, '', NOTE, '', `## ${SECTION.rule}`, '', `## ${SECTION.fact}`, ''].join('\n');
+
+// 파일 이름에 쓸 수 없는 글자를 뺀다
+export const safeName = (name) => String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || '이름 없음';
+
+export class Profiles {
+  #cache = new Map();
+  constructor(dir) { this.dir = dir; }
+  full(file) { return path.join(this.dir, file); }
+  exists(file) { return fs.existsSync(this.full(file)); }
+
+  // 바뀌지 않았으면 앞에 읽은 것을 쓴다. 없으면 null
+  read(file) {
+    const stat = fs.statSync(this.full(file), { throwIfNoEntry: false });
+    if (!stat) return null;
+    const stamp = `${stat.mtimeMs}/${stat.size}`;
+    const saved = this.#cache.get(file);
+    if (saved?.stamp === stamp) return saved.text;
+    const text = fs.readFileSync(this.full(file), 'utf8').replace(/^\uFEFF/, '');
+    this.#cache.set(file, { stamp, text });
+    return text;
+  }
+
+  write(file, text) {
+    const full = this.full(file);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(`${full}.tmp`, text);
+    fs.renameSync(`${full}.tmp`, full);
+    this.#cache.delete(file);
+  }
+
+  // 프로젝트 이름이 바뀌면 폴더도 따라간다. 열어 둔 파일이 있어 못 옮기면 false
+  renameFolder(from, to) {
+    if (!fs.existsSync(this.full(from))) return true;
+    try { fs.renameSync(this.full(from), this.full(to)); this.#cache.clear(); return true; } catch { return false; }
+  }
+}

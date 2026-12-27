@@ -1,0 +1,12 @@
+{
+  "port": 4327,
+  "tickMs": 1000,
+  "sweepMs": 5000,
+  "limitProbeMs": 900000,
+  "limitSlackMs": 5000,
+  "limitStaggerMs": 4000,
+  "retryDelayMs": 5000,
+  "stallIdleMs": 900000,
+  "codexHoldMs": 60000,
+  "confirmPollMs": 20000
+}

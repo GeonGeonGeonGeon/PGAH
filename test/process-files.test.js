@@ -1,0 +1,56 @@
+// 진짜 서버·중계·훅·도구 다리를 띄우는 시험. CLI 만 대본이라 토큰을 쓰지 않는다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeLab } from './lab.js';
+import { OWNER } from './scripts.js';
+
+test('고치기 전 내용을 보관해 파일 하나와 문제 전체를 원본 그대로 되돌리고, 되돌리기도 취소한다', { timeout: 60_000 }, async (t) => {
+  const files = { 'src/a.txt': '원본 A\r\n끝\n', 'src/지울 것.txt': '지워질 내용', 'src/copy.txt': '셸로 바뀔 내용\n둘째 줄\n', 'src/crlf.txt': '윈도우 줄바꿈\r\n둘째 줄\r\n', '.gitignore': 'dist/\n', 'src/keep.txt': '그대로' };
+  const lab = await makeLab(t, { port: 4514, files, script: `${OWNER}
+export async function lead(api) {
+  await api.edit('src/a.txt', '바뀐 A'); await api.edit('src/새 파일.txt', '새로');
+  await api.shell('rm "src/지울 것.txt"'); await api.shell('cp src/a.txt src/copy.txt'); await api.shell('cp src/a.txt src/crlf.txt');
+  await api.edit('src/a.txt', '두 번 바뀐 A');
+  await api.shell('cp src/a.txt 밖.txt');
+  await api.tool('report', done('고침', { changedFiles: ['src/a.txt', 'src/없는 것.txt'] }));
+}` });
+  const print = () => execFileSync('git', ['status', '--porcelain=v1', '-uno'], { cwd: lab.project, encoding: 'utf8' }) + fs.readdirSync(path.join(lab.project, '.git', 'objects')).length;
+  await lab.setup();
+  const staged = print();
+  const id = await lab.ask('고쳐 줘');
+  await lab.waitFor(id, '오너', 'reported');
+  const [report] = (await lab.detail(id, '화면')).reports;
+  assert.deepEqual(report.files.changed.toSorted(), ['src/a.txt', 'src/copy.txt', 'src/crlf.txt', 'src/새 파일.txt', 'src/지울 것.txt', '밖.txt'].toSorted());
+  assert.deepEqual(report.files.outside, ['밖.txt']);
+  assert.deepEqual(report.files.unfounded, ['src/없는 것.txt']);
+
+  const one = await lab.api('/api/undo', { issueId: id, file: 'src/a.txt' });
+  assert.equal(lab.read('src/a.txt').toString(), files['src/a.txt']);
+  await lab.api(`/api/undo/${one.id}/revert`, {});
+  assert.equal(lab.read('src/a.txt').toString(), '두 번 바뀐 A');
+
+  fs.writeFileSync(path.join(lab.project, 'src/copy.txt'), '그 뒤 내가 고침');
+  await assert.rejects(lab.api('/api/undo', { issueId: id }), /또 바뀐 파일이 있습니다: src\/copy\.txt/);
+  const all = await lab.api('/api/undo', { issueId: id, force: true });
+  for (const [name, text] of Object.entries(files)) assert.equal(lab.read(name)?.toString(), text, name);
+  assert.equal(lab.read('src/새 파일.txt'), null);
+  assert.equal(lab.read('밖.txt'), null);
+  assert.equal(print(), staged, '스테이징과 .git 은 그대로다');
+  await lab.api(`/api/undo/${all.id}/revert`, {});
+  assert.equal(lab.read('src/copy.txt').toString(), '그 뒤 내가 고침');
+  assert.equal(lab.read('src/지울 것.txt'), null);
+});
+
+test('git 저장소가 아니면 편집 도구로 고친 파일을 되돌린다', { timeout: 60_000 }, async (t) => {
+  const lab = await makeLab(t, { port: 4515, git: false, files: { 'src/a.txt': '원본' }, script: `${OWNER}
+export async function lead(api) { await api.edit('src/a.txt', '바뀜'); await api.tool('report', done('고침')); }` });
+  await lab.setup();
+  const id = await lab.ask('고쳐 줘');
+  await lab.waitFor(id, '오너', 'reported');
+  assert.deepEqual((await lab.detail(id, '화면')).reports[0].files.unreported, ['src/a.txt']);
+  await lab.api('/api/undo', { issueId: id });
+  assert.equal(lab.read('src/a.txt').toString(), '원본');
+});

@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "hub: push 는 사용자가 직접 합니다" >&2
+exit 1

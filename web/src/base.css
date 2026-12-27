@@ -1,0 +1,23 @@
+/* 가장 먼저 읽는다. 층의 순서를 정하고, 한글 글꼴과 강조색만 테마 위에 덮는다 */
+@layer reset, astryx-base, astryx-theme;
+
+[data-astryx-theme] {
+  --color-accent: var(--color-info);
+  --color-accent-muted: var(--color-info-muted);
+  --color-text-accent: var(--color-text-info);
+  --color-icon-accent: var(--color-text-info);
+  --font-family-body: Figtree, 'Pretendard', 'Pretendard Variable', 'Segoe UI', 'Malgun Gothic', sans-serif;
+  --font-family-heading: var(--font-family-body);
+  --font-family-code: 'D2Coding', Consolas, 'Malgun Gothic', monospace;
+}
+:root {
+  --line: var(--color-border);
+  --line-strong: var(--color-border-emphasized);
+  --page: var(--color-background-body);
+  --card: var(--color-background-surface);
+  --sub: var(--color-text-secondary);
+  --blue-soft: var(--color-background-blue);
+}
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--page); color: var(--color-text-primary); font-family: var(--font-family-body); font-size: 14px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; overflow: hidden; }
+dialog, [popover] { word-break: keep-all; font-weight: 400; }

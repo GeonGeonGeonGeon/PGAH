@@ -1,0 +1,25 @@
+{
+  "name": "pgah",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "오너 → 담당 → 작업자 구조의 로컬 에이전트 허브",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "build": "vite build web"
+  },
+  "devDependencies": {
+    "@astryxdesign/core": "0.7.36",
+    "@astryxdesign/theme-neutral": "0.7.36",
+    "@stylexjs/stylex": "0.19.2",
+    "@vitejs/plugin-react": "6.4.0",
+    "mermaid": "13.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.6"
+  }
+}

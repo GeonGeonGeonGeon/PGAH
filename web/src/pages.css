@@ -1,0 +1,47 @@
+/* 홈, 변경 보기, MD 리더, 설정, 첫 실행, 팔레트 */
+.body { flex: 1; min-height: 0; padding: 20px 26px 40px; overflow-y: auto; outline: none; }
+.home { max-width: 1040px; margin: 0 auto; }
+.home .composer { margin: 0; padding: 14px 16px; }
+.home textarea { min-height: 62px; }
+.home h2 { display: flex; align-items: baseline; gap: 8px; margin: 26px 0 6px; font-size: 15px; font-weight: 600; }
+.home h2 small { font-size: 12px; font-weight: 400; color: var(--sub); }
+.home .box { padding: 3px 6px; }
+.card-line { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 8px; }
+.card-line:hover, .card-line:focus { background: var(--color-overlay-hover); }
+.card-line b { flex: none; max-width: 42%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-line .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-line .r { flex: none; max-width: 38%; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.changes { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px; outline: none; }
+/* 파일 경로와 줄 수는 제목 줄과 목록에 이미 있다 */
+.changes .astryx-code-diff-header { display: none; }
+.remark { margin: 6px 12px; padding: 9px 12px; border: 1px solid var(--color-info); border-radius: 9px; background: var(--card); font-family: var(--font-family-body); white-space: normal; max-width: 720px; }
+.add { color: var(--color-success); }
+.del { color: var(--color-error); }
+
+.reader { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 34px; max-width: 1160px; margin: 0 auto; }
+.toc { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 110px); overflow-y: auto; }
+.drop { display: grid; justify-items: center; gap: 8px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--sub); font-size: 13px; text-align: center; }
+.diagram { display: grid; justify-items: center; margin: 10px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; }
+.mdlink { all: unset; cursor: pointer; color: var(--color-text-info); text-decoration: underline; text-underline-offset: 3px; }
+.mdlink:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; border-radius: 3px; }
+.mdlink code { color: inherit; }
+
+.settings { columns: 2 430px; column-gap: 16px; max-width: 1320px; margin: 0 auto; }
+.settings > * { break-inside: avoid; margin-bottom: 16px; }
+.first { max-width: 680px; margin: 6vh auto 0; }
+.first h1 { margin: 2px 0 4px; font-size: 22px; font-weight: 600; }
+.first > p { margin: 0 0 18px; color: var(--sub); }
+.first .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.folders { height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+
+.palette { display: flex; flex-direction: column; max-height: 66vh; }
+.palette .hits { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.palette .hit { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+.palette .hit small { color: var(--sub); }
+.palette .hit .end { margin-left: auto; }
+.palette .hit[aria-selected='true'] { background: var(--blue-soft); }
+.palette .foot { padding: 9px 16px; border-top: 1px solid var(--line); color: var(--sub); font-size: 12.5px; }
+.palette .q { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+@media (max-width: 1250px) { .usage .more { display: none; } .reader { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }

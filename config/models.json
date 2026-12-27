@@ -1,0 +1,9 @@
+[
+  { "id": "claude-opus", "provider": "claude", "model": "opus", "label": "Claude Opus", "family": "opus", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+  { "id": "claude-sonnet", "provider": "claude", "model": "sonnet", "label": "Claude Sonnet", "family": "sonnet", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+  { "id": "claude-haiku", "provider": "claude", "model": "haiku", "label": "Claude Haiku", "family": "haiku", "efforts": ["low", "medium", "high"] },
+  { "id": "gpt-6.3-astra", "provider": "codex", "model": "gpt-6.3-astra", "label": "GPT-6.3 Astra", "family": "gpt-6.3-astra", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+  { "id": "gpt-6.2-sol", "provider": "codex", "model": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "family": "gpt-6.2-sol", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+  { "id": "gpt-6.1-terra", "provider": "codex", "model": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "family": "gpt-6.1-terra", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+  { "id": "gpt-6-luna", "provider": "codex", "model": "gpt-6-luna", "label": "GPT-6 Luna", "family": "gpt-6-luna", "efforts": ["low", "medium", "high", "xhigh", "max"] }
+]
