@@ -14,6 +14,9 @@ function ask(method, params, args = []) {
     const timer = setTimeout(() => finish(reject, new Error('Codex app-server 응답 없음')), 30_000);
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
     child.on('error', (error) => finish(reject, error));
+    // 답 없이 끝났으면 30초를 다 기다리지 않는다
+    child.on('close', (code) => finish(reject, new Error(`Codex app-server 가 답하지 않고 끝남(종료 코드 ${code})`)));
+    child.stdin.on('error', () => {});
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       let message;
       try { message = JSON.parse(line); } catch { return; }

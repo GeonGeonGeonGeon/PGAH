@@ -7,7 +7,7 @@ import { makeLab, sleep, until } from './lab.js';
 import { OWNER } from './scripts.js';
 
 test('제안 → 승인 → 다음 문제에 쓰임 → 정리안(도중에 서버를 껐다 켬) → 승인', { timeout: 90_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4521, files: { 'src/cart.js': 'export const cartTotal = () => 0;\n' }, script: `${OWNER}
+  const lab = await makeLab(t, { files: { 'src/cart.js': 'export const cartTotal = () => 0;\n' }, script: `${OWNER}
 import fs from 'node:fs';
 const log = (name, text) => fs.appendFileSync(process.env.HUB_FAKE_SCRIPT + '.' + name, text + '\\n=====\\n');
 const note = (text, where = ['src/cart.js: cartTotal']) => ({ kind: 'fact', text, where });

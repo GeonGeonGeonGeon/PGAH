@@ -1,5 +1,5 @@
 // 변경 보기에 보낼 자료. 문제 하나에서 바뀐 파일마다 처음 내용과 마지막 내용을 견준다.
-import { RuleError } from './states.js';
+import { RuleError, labelsOf } from './states.js';
 import { countLines } from '../shared/line-diff.js';
 
 const MAX_TEXT = 2 * 1024 * 1024;
@@ -14,7 +14,7 @@ function readText(hub, hash) {
   return { text: data.toString('utf8') };
 }
 
-function pairOf(hub, before, after) {
+export function pairOf(hub, before, after) {
   const [a, b] = [readText(hub, before), readText(hub, after)];
   const why = a.missing || b.missing ? '닫은 지 오래된 문제라 보관본을 정리했습니다' : a.big || b.big ? '너무 큰 파일입니다' : a.binary || b.binary ? '글이 아닌 파일입니다' : null;
   return { before: a.text ?? null, after: b.text ?? null, why };
@@ -53,15 +53,16 @@ export const countFiles = (hub, issueId) => netChanges(hub, issueId).length;
 
 export function changesView(hub, issueId) {
   const files = gather(hub, issueId);
-  const makers = new Map(hub.store.all('SELECT id, name, role, goal FROM assignments WHERE issue_id = ?', issueId).map((item) => [item.id, item]));
+  const names = labelsOf(hub, issueId);
+  const goals = new Map(hub.store.all('SELECT id, goal FROM assignments WHERE issue_id = ?', issueId).map((item) => [item.id, item.goal]));
   const scopes = new Map();
   for (const file of files) if (file.state !== 'undone') for (const id of new Set(file.rows.map((row) => row.assignment_id))) scopes.set(id, (scopes.get(id) ?? 0) + 1);
   return {
     files: files.map(({ path, before, after, rows, state }) => ({
-      path, state, kind: before === null ? 'added' : after === null ? 'deleted' : 'changed', outside: rows.some((row) => row.outside),
-      count: state === 'lost' ? null : countOf(hub, before, after), by: [...new Set(rows.map((row) => row.assignment_id))].map((id) => ({ id, name: makers.get(id).name, goal: makers.get(id).goal })),
+      path, state, kind: before === null ? 'added' : after === null ? 'deleted' : 'changed', outside: rows.some((row) => row.outside), unsure: rows.some((row) => row.unsure),
+      count: state === 'lost' ? null : countOf(hub, before, after), by: [...new Set(rows.map((row) => row.assignment_id))].map((id) => ({ id, name: names.get(id), goal: goals.get(id) })),
     })),
-    scopes: [...scopes].map(([id, count]) => ({ id, name: makers.get(id).name, count })),
+    scopes: [...scopes].map(([id, count]) => ({ id, name: names.get(id), count })),
     undos: hub.store.all('SELECT id, items_json, created_at FROM undos WHERE issue_id = ? AND reverted_at IS NULL ORDER BY id DESC', issueId).map((undo) => ({ id: undo.id, at: undo.created_at, files: undo.items.map((item) => item.path) })),
   };
 }

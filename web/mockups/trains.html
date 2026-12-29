@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기차 시안 3가지</title>
+<!-- 고르기 위한 시안이다. 제품 화면과 이어져 있지 않고, 나오는 프로젝트·담당·하는 일은 모두 지어낸 것이다. -->
+<style>
+:root { color-scheme: dark; --page: #1b1b1b; --card: #262626; --ink: #fff; --sub: #b9b9b9; --line: #ffffff1f; --line2: #525252; --press: #363636; --blue: #7fb0ff; }
+:root[data-theme=light] { color-scheme: light; --page: #f1f1f1; --card: #fff; --ink: #111; --sub: #474747; --line: #0000001c; --line2: #c4c4c4; --press: #e2e2e2; --blue: #0060c0; }
+* { box-sizing: border-box; }
+html { overflow-y: scroll; } /* 그림이 길어져 스크롤 막대가 생겨도 잰 폭이 달라지지 않게 */
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 'Pretendard', 'Segoe UI', 'Malgun Gothic', sans-serif; word-break: keep-all; }
+.wrap { max-width: 1720px; margin: 0 auto; padding: 14px 20px 40px; }
+h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+.bar > .end { margin-left: auto; }
+.set { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.set > .lab { margin-right: 4px; color: var(--sub); font-size: 13px; }
+.set output { min-width: 58px; font-variant-numeric: tabular-nums; }
+.set input { width: 130px; accent-color: var(--blue); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line2); border-radius: 9px; padding: 4px 11px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--press); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 22%, var(--card)); font-weight: 600; }
+.i { display: inline-block; flex: none; width: 13px; height: 13px; vertical-align: -2px; }
+#states .i { margin-right: 6px; }
+.tabs button { padding: 7px 15px; }
+.about { margin: 10px 0 0; color: var(--sub); }
+.about b { color: var(--ink); }
+.rec { margin: 0 8px 0 6px; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--blue) 18%, var(--card)); color: var(--blue); font-size: 12px; }
+
+/* 내가 봐야 할 기차. 줄 수가 바뀌어도 그림이 밀리지 않게 한 줄로 둔다 */
+.need { display: flex; align-items: center; gap: 6px; height: 34px; overflow: hidden; }
+.need > b { flex: none; margin-right: 4px; font-size: 13px; }
+.need button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; font-size: 13px; border-color: color-mix(in srgb, var(--c) 60%, transparent); }
+.need .more { color: var(--sub); font-size: 13px; white-space: nowrap; }
+
+.frame { display: flex; margin-top: 8px; }
+.frame.narrow { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; max-width: 1200px; margin-inline: auto; }
+.fake { flex: 1; min-width: 0; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.fake i { display: block; height: 11px; border-radius: 6px; background: var(--line); }
+.fake .me { align-self: flex-end; width: 46%; height: 40px; border-radius: 12px 12px 3px 12px; }
+.narrow .view { flex: none; border-left: 1px solid var(--line); padding: 8px; }
+.view { width: 100%; min-width: 0; }
+.show { display: flex; align-items: flex-start; gap: 14px; }
+.narrow .show { display: block; }
+.stage { position: relative; flex: 1; min-width: 0; }
+.cell { position: absolute; overflow: hidden; }
+.cell canvas { position: absolute; left: 0; top: 0; display: block; }
+.list { flex: none; width: 268px; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 6px; }
+.narrow .list { position: static; width: auto; max-height: none; margin-top: 10px; }
+.list h2 { display: flex; align-items: center; gap: 7px; margin: 8px 6px 3px; font-size: 13px; font-weight: 700; }
+.list h2 i { width: 11px; height: 11px; border-radius: 3px; background: var(--p); }
+.list h2 span { margin-left: auto; color: var(--sub); font-weight: 400; font-size: 12px; }
+.list button { display: block; width: 100%; padding: 3px 7px; border: 0; border-radius: 7px; background: none; text-align: left; white-space: normal; font-size: 13px; line-height: 1.4; }
+.list button:hover, .list button.on { background: var(--press); }
+.list .t { display: flex; align-items: baseline; gap: 5px; color: var(--sub); font-size: 12px; }
+.list .t .i { align-self: center; }
+.list .t b { flex: none; color: var(--c); font-weight: 600; }
+.list .rest { color: var(--sub); font-size: 12px; }
+
+#tip { position: fixed; z-index: 9; max-width: 300px; padding: 9px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--card); box-shadow: 0 6px 22px #0006; pointer-events: none; font-size: 13px; }
+#tip .p { color: var(--sub); font-size: 12px; }
+#tip .t { margin-top: 5px; }
+#tip .t b { color: var(--c); }
+@media (max-width: 760px) { .wrap { padding: 12px 8px; } .fake { display: none; } .frame.narrow { width: fit-content; max-width: 100%; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>여러 프로젝트를 기차로 보기 · 시안 3가지</h1>
+  <div class="bar">
+    <div class="set tabs" id="tabs" role="group" aria-label="시안 고르기"></div>
+    <div class="set end" id="sizes" role="group" aria-label="넓이"><span class="lab">넓이</span></div>
+    <div class="set" id="looks" role="group" aria-label="보기 설정"></div>
+  </div>
+  <div class="bar">
+    <div class="set" id="states" role="group" aria-label="상태 골라 보기"><span class="lab">상태</span></div>
+    <div class="set" id="whos" role="group" aria-label="누구를 바꿀지"><span class="lab">누구를</span></div>
+  </div>
+  <div class="bar">
+    <button type="button" id="pause"></button>
+    <div class="set" id="speeds" role="group" aria-label="빠르기"></div>
+    <label class="set"><span class="lab">프로젝트</span><input type="range" id="projects" min="1" max="8" value="4"><output id="projectsOut"></output></label>
+    <label class="set"><span class="lab">프로젝트마다 담당</span><input type="range" id="agents" min="1" max="20" value="12"><output id="agentsOut"></output></label>
+    <button type="button" id="sample">처음 예시로</button>
+  </div>
+  <p class="about" id="about"></p>
+  <div class="need" id="need" role="group" aria-label="내가 봐야 할 기차"></div>
+  <div id="frame" class="frame"></div>
+</div>
+<div id="tip" hidden></div>
+<script>
+'use strict';
+// ── 작은 도구 ──
+const $ = (id) => document.getElementById(id);
+const TAU = Math.PI * 2;
+const mod = (v, n) => ((v % n) + n) % n;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const wave = (t, every, shift = 0) => Math.sin((t / every + shift) * TAU);
+const rnd = (n) => mod(Math.sin(n * 127.1 + 11.7) * 43758.5453, 1);
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, k) => { const [x, y] = [rgb(a), rgb(b)]; return `#${x.map((v, i) => Math.round(lerp(v, y[i], k)).toString(16).padStart(2, '0')).join('')}`; };
+const FONT = "'Pretendard','Segoe UI','Malgun Gothic',sans-serif";
+const font = (px, bold = 400) => `${bold} ${px}px ${FONT}`;
+const ruler = document.createElement('canvas').getContext('2d');
+const sizes = new Map();
+function widthOf(text, f) { const key = f + text; if (!sizes.has(key)) { ruler.font = f; sizes.set(key, ruler.measureText(text).width); } return sizes.get(key); }
+function fit(text, f, max) { if (widthOf(text, f) <= max) return text; let n = text.length; while (n > 1 && widthOf(`${text.slice(0, n)}…`, f) > max) n -= 1; return `${text.slice(0, n)}…`; }
+
+// ── 상태 ── 모양은 제품의 상태 모양(● ◆ ■ ✓ ○ ‖)을 따른다. [말, 어두운 바탕 색, 밝은 바탕 색, 칸의 색]
+const ST = {
+  work: ['일하는 중', '#7fb0ff', '#0060c0', '#3f86f0'], turn: ['차례 기다림', '#c3c3c3', '#555555', '#7b838d'], ask: ['답을 기다림', '#ffce2f', '#8a5a00', '#f5b800'], verify: ['검증 중', '#cda0ff', '#7434c4', '#9a5fe0'],
+  done: ['끝남', '#79cc60', '#17720a', '#3f9f35'], fail: ['실패', '#ff8270', '#bd2430', '#e0403f'], lim: ['한도 충전 기다림', '#7fd8c8', '#00635a', '#1f9c8c'], cancel: ['취소', '#a5a5a5', '#666666', '#5c6167'], idle: ['쉬는 중', '#a5a5a5', '#666666', '#7b838d'],
+};
+// [길, 선 굵기(0 이면 채움)]
+const ICON = {
+  work: [['M2.200 7a4.800 4.800 0 109.600 0 4.800 4.800 0 10-9.600 0Z', 0]], turn: [['M3 1.500h8L7 7l4 5.500H3L7 7Z', 0]], ask: [['M7 1L13 7 7 13 1 7Z', 0]], verify: [['M2 6a4 4 0 108 0 4 4 0 10-8 0Z', 2], ['M9 9l4 4', 2.2]],
+  done: [['M1.800 7.400l3.600 3.700 6.800-8', 2.6]], fail: [['M2 2h10v10H2Z', 0]], lim: [['M8 .800L2.800 8H6.500L5.600 13.200 11.200 5.800H7.300Z', 0]], cancel: [['M3 3l8 8M11 3l-8 8', 2.2]], idle: [['M3 7a4 4 0 108 0 4 4 0 10-8 0Z', 1.6]],
+};
+const PATHS = Object.fromEntries(Object.entries(ICON).map(([st, list]) => [st, list.map(([d, w]) => [new Path2D(d), w])]));
+const ink = (st) => ST[st][look.theme === 'dark' ? 1 : 2];
+function drawIcon(c, st, x, y, size, color) { c.save(); c.translate(x - size / 2, y - size / 2); c.scale(size / 14, size / 14); c.fillStyle = color; c.strokeStyle = color; c.lineCap = 'round'; c.lineJoin = 'round'; for (const [path, w] of PATHS[st]) if (w) { c.lineWidth = w; c.stroke(path); } else c.fill(path); c.restore(); }
+const icon = (st) => `<svg class="i" viewBox="0 0 14 14" aria-hidden="true">${ICON[st].map(([d, w]) => `<path d="${d}" ${w ? `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"` : 'fill="currentColor"'}/>`).join('')}</svg>`;
+
+// ── 지어낸 프로젝트와 담당 ──
+const NAMES = ['화면', '서버', '테스트', '결제·정산', '검색', '알림', '로그인', '문서', '디자인', '번역', '배포', '통계', '보안', '저장소', '이미지', '지도', '채팅', '추천', '고객 문의', '관리자'];
+const PLACES = [['쇼핑몰', '#e8557a', 12], ['사내 게시판', '#2f9fd8', 5], ['모바일 게임', '#8a63d2', 7], ['블로그', '#e08a1e', 3], ['예약 앱', '#1fa588', 6], ['데이터 분석', '#c44fb0', 9], ['홈페이지', '#5f9e2f', 4], ['챗봇', '#cf5a34', 10]];
+const GOALS = ['쿠폰 넣기', '목록 빠르게', '글꼴 바꾸기', '오류 고치기', '새 화면 만들기', '설명 다시 쓰기', '검사 더하기'];
+const SAYS = {
+  work: ['Coupon.jsx 고치는 중', '테스트·빌드 돌리는 중', 'api.js 읽는 중', 'style.css 고치는 중', '생각을 정리하는 중', 'README.md 고치는 중', '명령 실행 중', 'price.js 찾는 중'],
+  turn: ['같은 파일을 고치는 일이 끝나길 기다림', '앞의 대화가 끝나길 기다림'], ask: ['쿠폰을 겹쳐 써도 되나요?', '옛 주소도 남길까요?', '이 명령을 실행해도 되나요?'], verify: ['검증자가 결과를 확인하는 중'], done: ['보고함'], fail: ['검사가 통과하지 않아 멈춤', '명령이 오류로 끝남'], lim: ['오후 3:20 에 이어서'], cancel: ['내가 멈춤'],
+};
+let count = 0;
+const task = (st) => { count += 1; const n = Math.floor(rnd(count) * 97); return { st, goal: GOALS[n % GOALS.length], line: SAYS[st][n % SAYS[st].length] }; };
+const setTask = (one, st) => Object.assign(one, task(st), { goal: one.goal });
+// 처음 예시. 한 글자가 일 하나다: w 일함 t 차례 a 답 v 검증 d 끝 f 실패 l 충전 c 취소
+const LETTER = { w: 'work', t: 'turn', a: 'ask', v: 'verify', d: 'done', f: 'fail', l: 'lim', c: 'cancel' };
+const SAMPLE = [['wwa', 'w', 't', 'a', 'w', 'f', 'wd', 'v', 'w', 'l', 'w', 'c'], ['w', 'wt', 'd', 'w', ''], ['', '', '', '', '', '', ''], ['w', 'a', 'w']];
+const MIX = ['w', 'w', 't', 'w', 'wd', 'a', 'w', '', 'w', 'wt', 'd', 'w', 'v', 'w', 'l', 'w', 'f', 'ww', 'w', 'c'];
+const URGENT = ['fail', 'ask'];
+const ORDER = ['fail', 'ask', 'work', 'lim', 'turn', 'verify', 'cancel', 'done'];
+const running = (one) => one.tasks.some((item) => item.st === 'work');
+const mainOf = (one) => (one.tasks.length ? ORDER.find((st) => one.tasks.some((item) => item.st === st)) : 'idle');
+const parkedAs = (one) => { const st = mainOf(one); return st === 'work' ? 'idle' : st; };
+const urgent = (one) => URGENT.find((st) => one.tasks.some((item) => item.st === st));
+const byNeed = (one) => [...one.tasks].sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st));
+const CARS = 3; // 칸은 셋까지 보이고, 더 있으면 마지막 칸에 몇 개 더 있는지 적는다
+function world() {
+  count = 0;
+  return Array.from({ length: look.projects }, (_, p) => {
+    const [name, color, usual] = PLACES[p]; const n = look.agents ?? usual;
+    const project = { id: p, name, color, asleep: false };
+    project.agents = Array.from({ length: n }, (__, i) => {
+      const letters = (look.agents && p === 2 ? null : SAMPLE[p]?.[i]) ?? MIX[(i * 7 + p * 3) % MIX.length];
+      return { id: `${p}-${i}`, name: NAMES[i], project, tasks: [...letters].map((letter) => task(LETTER[letter])) };
+    });
+    if (look.pick) project.agents.forEach((one, i) => { if (look.who === 'all' || i === 0) one.tasks = look.pick === 'idle' ? [] : (one.tasks.length ? one.tasks : [0]).map(() => task(look.pick)); });
+    project.asleep = project.agents.every((one) => !one.tasks.length);
+    project.agents.forEach((one) => { one.cap = Math.min(CARS, Math.max(one.tasks.length, project.asleep ? 0 : 1)); });
+    project.agents.push({ id: `${p}-v`, name: '검증자', project, checker: true, tasks: [], cap: project.asleep ? 0 : 1 });
+    follow(project);
+    return project;
+  });
+}
+// 검증자의 기차는 검증받는 담당이 있을 때만 달린다
+function follow(project) {
+  const checker = project.agents.at(-1); const due = project.agents.some((one) => one.tasks.some((item) => item.st === 'verify'));
+  if (due && !checker.tasks.length) checker.tasks = [{ st: 'work', goal: '결과 검증', line: '규칙을 하나씩 확인하는 중' }];
+  if (!due) checker.tasks = [];
+}
+// 저절로 바뀜: 일 하나가 다음 상태로 간다
+function advance() {
+  const open = projects.filter((one) => !one.asleep); if (!open.length) return;
+  const luck = (n) => rnd(count * 3.1 + n); count += 1;
+  const project = open[Math.floor(luck(1) * open.length)]; const leads = project.agents.filter((one) => !one.checker);
+  const stuck = leads.filter(urgent); const one = stuck.length > leads.length * 0.2 ? stuck[Math.floor(luck(2) * stuck.length)] : leads[Math.floor(luck(2) * leads.length)];
+  const item = byNeed(one).find((x) => stuck.length > leads.length * 0.2 || !URGENT.includes(x.st) || luck(3) < 0.4) ?? one.tasks[0];
+  const roll = luck(4);
+  if (!item) one.tasks = [task(roll < 0.4 ? 'turn' : 'work')];
+  else if (item.st === 'work') setTask(item, roll < 0.35 ? 'work' : roll < 0.72 ? 'done' : roll < 0.86 ? 'ask' : roll < 0.93 ? 'lim' : 'fail');
+  else if (item.st === 'done') { if (roll < 0.5) setTask(item, 'verify'); else one.tasks = one.tasks.filter((x) => x !== item); }
+  else if (item.st === 'verify') setTask(item, roll < 0.7 ? 'done' : 'work');
+  else if (item.st === 'cancel') one.tasks = one.tasks.filter((x) => x !== item);
+  else setTask(item, 'work');
+  follow(project); changed(project);
+}
+
+// ── 레일 ── 모퉁이를 둥글린 길을 촘촘히 재어 두고, 거리로 자리를 찾는다
+const STEP = 1.5;
+function makePath(points, radius, closed = false) {
+  const out = []; const n = points.length; const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  points.forEach((p, i) => {
+    if (!closed && (i === 0 || i === n - 1)) { out.push(p); return; }
+    const a = points[mod(i - 1, n)]; const b = points[(i + 1) % n]; const la = gap(p, a); const lb = gap(p, b);
+    const d0 = [(p[0] - a[0]) / la, (p[1] - a[1]) / la]; const d1 = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+    const turn = Math.acos(clamp(d0[0] * d1[0] + d0[1] * d1[1], -1, 1)); if (turn < 0.01) { out.push(p); return; }
+    const half = Math.tan(turn / 2); const cut = Math.min(radius * half, la * (!closed && i === 1 ? 1 : 0.5), lb * (!closed && i === n - 2 ? 1 : 0.5)); const r = cut / half;
+    const side = Math.sign(d0[0] * d1[1] - d0[1] * d1[0]); const s = [p[0] - d0[0] * cut, p[1] - d0[1] * cut]; const c = [s[0] - side * d0[1] * r, s[1] + side * d0[0] * r];
+    const steps = Math.max(3, Math.ceil((turn * r) / 2));
+    for (let j = 0; j <= steps; j += 1) { const q = (side * turn * j) / steps; const [vx, vy] = [s[0] - c[0], s[1] - c[1]]; out.push([c[0] + vx * Math.cos(q) - vy * Math.sin(q), c[1] + vx * Math.sin(q) + vy * Math.cos(q)]); }
+  });
+  if (closed) out.push(out[0]);
+  const sums = [0]; for (let i = 1; i < out.length; i += 1) sums.push(sums[i - 1] + gap(out[i], out[i - 1]));
+  const len = sums.at(-1); const m = Math.ceil(len / STEP); const xs = new Float32Array(m + 1); const ys = new Float32Array(m + 1);
+  for (let i = 0, j = 0; i <= m; i += 1) { const s = (i / m) * len; while (j < out.length - 2 && sums[j + 1] < s) j += 1; const q = sums[j + 1] > sums[j] ? (s - sums[j]) / (sums[j + 1] - sums[j]) : 0; xs[i] = lerp(out[j][0], out[j + 1][0], q); ys[i] = lerp(out[j][1], out[j + 1][1], q); }
+  const at = (s) => { const f = (closed ? mod(s, len) : clamp(s, 0, len)) / len * m; const i = Math.min(m - 1, Math.floor(f)); const q = f - i; return [xs[i] + (xs[i + 1] - xs[i]) * q, ys[i] + (ys[i + 1] - ys[i]) * q]; };
+  const near = (x, y) => { let best = 0; let far = Infinity; for (let i = 0; i <= m; i += 1) { const d = (xs[i] - x) ** 2 + (ys[i] - y) ** 2; if (d < far) { far = d; best = i; } } return (best / m) * len; };
+  const line = (c, map = (x, y) => [x, y]) => { c.beginPath(); for (let i = 0; i <= m; i += 1) { const [x, y] = map(xs[i], ys[i]); if (i) c.lineTo(x, y); else c.moveTo(x, y); } if (closed) c.closePath(); };
+  return { len, at, near, line };
+}
+
+// ── 달리기 ── 고리 위에는 같은 간격의 빈자리들이 같은 빠르기로 돈다. 기차는 빈자리 하나를 차지할 때만 고리에 들어가므로 서로 부딪칠 수 없다.
+// 멈춘 기차는 고리에서 갈라진 자기 선로에 선다. 자기 선로의 갈림목을 지날 때 빠져나가고, 빈자리가 다가올 때 맞춰 들어간다
+const SPEED = 62; const PULL = 95; const GAP = 9;
+class Line {
+  constructor(ring, spurs, units, longest) {
+    this.ring = ring; this.units = units; this.phase = 0;
+    this.slots = Math.max(1, Math.floor(ring.len / (longest + GAP))); this.pitch = ring.len / this.slots; this.taken = new Array(this.slots).fill(null);
+    this.trains = spurs.map((spur) => ({ agent: spur.agent, spur, line: this, mode: 'park', d: 0, slot: -1, flip: false, units: [], len: 0 }));
+    for (const train of this.trains) this.dress(train);
+    this.settle();
+  }
+  dress(train) { let u = 0; train.units = this.units(train.agent).map((unit) => { const mid = u + unit.len / 2; u += unit.len + 1.5; return { ...unit, mid }; }); train.len = u - 1.5; }
+  rest(train) { const { spur } = train; return spur.back ? spur.pad + train.len : spur.stop(train.len); }
+  release(train) { if (train.slot >= 0) this.taken[train.slot] = null; train.slot = -1; }
+  // 모두 제자리에 놓는다. 달리는 기차는 고리에 고르게 퍼뜨린다
+  settle() {
+    this.taken.fill(null); const out = this.trains.filter((train) => running(train.agent)); const shift = Math.floor(this.slots / out.length / 2) || 0;
+    for (const train of this.trains) { train.slot = -1; train.flip = Boolean(train.spur.back); train.mode = 'park'; train.d = this.rest(train); }
+    out.forEach((train, i) => { train.slot = (shift + Math.floor((i * this.slots) / out.length)) % this.slots; this.taken[train.slot] = train; train.mode = 'run'; train.flip = false; });
+  }
+  head(slot) { return mod(this.phase + slot * this.pitch, this.ring.len); }
+  step(dt) {
+    this.phase = mod(this.phase + SPEED * dt, this.ring.len); const P = this.ring.len; const move = SPEED * dt;
+    for (const train of this.trains) {
+      const { spur } = train; const want = running(train.agent);
+      if (train.mode === 'run' && !want) { const past = mod(this.head(train.slot) - spur.from, P); if (past < move) { train.mode = 'in'; train.d = past; } }
+      else if (train.mode === 'in') {
+        const end = spur.back ? spur.in.len - spur.pad : spur.stop(train.len); const left = end - train.d;
+        train.d += Math.min(left, Math.min(SPEED, Math.sqrt(2 * PULL * Math.max(0, left)) + 3) * dt);
+        if (train.d > train.len) this.release(train); // 꼬리까지 고리를 벗어난 다음에 빈자리로 돌려준다
+        if (end - train.d < 0.3) { train.mode = 'park'; this.release(train); if (spur.back) train.flip = !train.flip; train.d = this.rest(train); }
+      } else if (train.mode === 'park') {
+        train.d = this.rest(train);
+        if (want) {
+          const way = spur.out.len - train.d; const ramp = (SPEED * SPEED) / (2 * PULL); const need = SPEED * (SPEED / PULL + (way - ramp) / SPEED);
+          for (let k = 0; k < this.slots; k += 1) { if (this.taken[k]) continue; const off = mod(spur.to - this.head(k), P); if (off <= need && off > need - move * 1.01) { this.taken[k] = train; train.slot = k; train.mode = 'out'; train.start = train.d; break; } }
+        }
+      }
+      if (train.mode === 'out') { // 고리에 닿는 순간 빈자리와 딱 맞게, 남은 거리에서 거꾸로 잰다
+        const off = mod(spur.to - this.head(train.slot), P); const way = spur.out.len - train.start; const ramp = (SPEED * SPEED) / (2 * PULL);
+        if (off > P / 2 || off < move * 0.02) { train.mode = 'run'; continue; }
+        const go = SPEED / PULL + (way - ramp) / SPEED - off / SPEED; train.d = train.start + (go < 0 ? 0 : go < SPEED / PULL ? (PULL * go * go) / 2 : ramp + SPEED * (go - SPEED / PULL));
+      }
+    }
+  }
+  // 앞머리에서 u 만큼 뒤의 자리
+  at(train, u) {
+    const { spur } = train;
+    if (train.mode === 'run') return this.ring.at(this.head(train.slot) - u);
+    const d = train.d - u;
+    if (train.mode === 'in') return d >= 0 ? spur.in.at(d) : this.ring.at(spur.from + d);
+    return d > spur.out.len ? this.ring.at(spur.to + d - spur.out.len) : spur.out.at(d);
+  }
+  place(train, unit) {
+    const u = train.flip ? train.len - unit.mid : unit.mid; const q = unit.len * 0.34; const [ax, ay] = this.at(train, u - q); const [bx, by] = this.at(train, u + q);
+    return { x: (ax + bx) / 2, y: (ay + by) / 2, a: Math.atan2(ay - by, ax - bx) };
+  }
+}
+
+// ── 그림 도구 ──
+const round = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+const dot = (c, x, y, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); };
+const shape = (c, points, color) => { c.fillStyle = color; c.beginPath(); points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.fill(); };
+const write = (c, text, x, y, f, color, align = 'left') => { c.font = f; c.fillStyle = color; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(text, x, y); };
+const cloudy = (c, x, y, t, color, { n = 4, rise = 26, size = 3, every = 1.8, drift = 7 } = {}) => { for (let i = 0; i < n; i += 1) { const k = mod(t / every + i / n, 1); c.globalAlpha = 0.5 * (1 - k) * Math.min(1, k * 6); dot(c, x + Math.sin(k * 5 + i * 2) * drift * k, y - k * rise, size * (0.6 + k * 1.7), color); } c.globalAlpha = 1; };
+const PAL = {
+  dark: { grass: '#22382f', grass2: '#2a4438', panel: '#262b2a', line: '#ffffff1c', bed: '#141b18', tie: '#74664f', rail: '#aab4b8', ink: '#ffffff', sub: '#bdc3c4', tree: '#2f6a4b', tree2: '#418a60', house: '#7b6a70', roof: '#a4584d', lit: '#ffdf80', beam: 0.34, city: '#23272e', block: '#2b3038', road: '#1c2026', park: '#264034', water: '#1f4763', hub: '#39404c', hub2: '#4a5362', plate: '#262626', sky: '#1d2230', night: 0.5 },
+  light: { grass: '#cfe8bd', grass2: '#dcf0cc', panel: '#fbfdf8', line: '#0000001a', bed: '#a39d90', tie: '#e9dfcf', rail: '#6d757b', ink: '#111111', sub: '#4a4f50', tree: '#6fb26a', tree2: '#8bc97f', house: '#fff3e2', roof: '#e07a62', lit: '#8fb8cf', beam: 0, city: '#eceff1', block: '#dfe4e8', road: '#ffffff', park: '#cde6bd', water: '#a9d8ee', hub: '#ffffff', hub2: '#cfd7df', plate: '#ffffff', sky: '#dcebf5', night: 0 },
+};
+let pal = PAL.dark;
+function rails(c, path, map, k = 1) {
+  c.lineCap = 'butt'; c.lineJoin = 'round'; path.line(c, map); c.strokeStyle = pal.bed; c.lineWidth = 15 * k; c.stroke();
+  c.strokeStyle = pal.tie; c.lineWidth = 11 * k; c.setLineDash([2.2 * k, 4.6 * k]); c.stroke(); c.setLineDash([]);
+  c.strokeStyle = pal.rail; c.lineWidth = 7.4 * k; c.stroke(); c.strokeStyle = pal.bed; c.lineWidth = 5 * k; c.stroke(); c.strokeStyle = pal.tie; c.setLineDash([2.2 * k, 4.6 * k]); c.stroke(); c.setLineDash([]);
+}
+const tree = (c, x, y, s = 1, color = pal.tree, color2 = pal.tree2) => { c.globalAlpha = 0.18; c.fillStyle = '#000'; c.beginPath(); c.ellipse(x + 3 * s, y + 2 * s, 9 * s, 4 * s, 0, 0, TAU); c.fill(); c.globalAlpha = 1; c.fillStyle = '#8a6242'; c.fillRect(x - 1.5 * s, y - 5 * s, 3 * s, 7 * s); dot(c, x, y - 10 * s, 8 * s, color); dot(c, x - 2.5 * s, y - 12.5 * s, 4.5 * s, color2); };
+// 멈춰 선 까닭을 보이는 소품. (x, y) 는 바닥 가운데, 높이는 약 26
+function prop(c, st, x, y, t, still) {
+  c.save(); c.translate(x, y); const w = (every, shift = 0) => (still ? 0 : wave(t, every, shift)); const on = still || mod(t, 1) < 0.6;
+  if (st === 'turn') { c.fillStyle = '#8b95a0'; c.fillRect(-1.2, -12, 2.4, 13); round(c, -5, -27, 10, 17, 4); c.fillStyle = '#20262c'; c.fill(); if (on) { c.globalAlpha = 0.3; dot(c, 0, -22.5, 8, '#ff4d4d'); c.globalAlpha = 1; } dot(c, 0, -22.5, 3.3, on ? '#ff4d4d' : '#6b2a2a'); dot(c, 0, -14.8, 3.3, '#28502d'); }
+  if (st === 'ask') { // 승강장에서 손을 흔드는 사람과 물음표
+    c.fillStyle = '#d9a86a'; round(c, -9, -3, 18, 4, 1.5); c.fill(); c.strokeStyle = '#f7cfa6'; c.lineWidth = 2.4; c.lineCap = 'round'; c.beginPath(); c.moveTo(-3, -9); c.lineTo(-8 + w(0.7) * 1.5, -17); c.stroke(); round(c, -6, -12, 7, 10, 3); c.fillStyle = '#5f7bd8'; c.fill(); dot(c, -2.5, -15, 3.8, '#f7cfa6');
+    const up = -21 - Math.abs(w(1.1)) * 3; dot(c, 6, up, 7.5, '#ffce2f'); write(c, '?', 6, up + 0.8, font(12, 800), '#3a2a00', 'center'); }
+  if (st === 'verify') { const dx = w(2) * 5; c.strokeStyle = '#9a5fe0'; c.lineWidth = 3.4; c.lineCap = 'round'; c.beginPath(); c.moveTo(dx + 4.500, -9.5); c.lineTo(dx + 9.5, -3); c.stroke(); dot(c, dx, -15, 7, '#cda0ff66'); c.lineWidth = 2.6; c.beginPath(); c.arc(dx, -15, 7, 0, TAU); c.stroke(); }
+  if (st === 'done') { c.strokeStyle = '#b58b3a'; c.lineWidth = 2; c.beginPath(); c.moveTo(-7, 0); c.lineTo(-7, -25); c.stroke(); const a = w(1.2) * 1.6; c.fillStyle = '#3f9f35'; c.beginPath(); c.moveTo(-6, -25); c.quadraticCurveTo(0, -27 + a, 5, -24.5); c.quadraticCurveTo(9, -23 - a, 12, -25); c.lineTo(12, -13); c.quadraticCurveTo(7, -11 - a, 3, -13); c.quadraticCurveTo(-2, -15 + a, -6, -13); c.fill(); drawIcon(c, 'done', 3, -18.8, 8, '#fff'); }
+  if (st === 'fail') { c.globalAlpha = on ? 1 : 0.45; c.lineJoin = 'round'; c.fillStyle = '#e0403f'; c.strokeStyle = '#e0403f'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -23); c.lineTo(11, -4); c.lineTo(-11, -4); c.closePath(); c.fill(); c.stroke(); write(c, '!', 0, -10, font(14, 800), '#fff', 'center'); c.globalAlpha = 1; }
+  if (st === 'lim') { round(c, -7, -23, 14, 23, 3); c.fillStyle = '#1f9c8c'; c.fill(); round(c, -4.500, -20.5, 9, 6, 1.5); c.fillStyle = '#0d4640'; c.fill(); c.globalAlpha = 0.55 + 0.45 * Math.abs(w(1.6)); drawIcon(c, 'lim', 0, -8, 11, '#fff27a'); c.globalAlpha = 1; c.strokeStyle = '#1f9c8c'; c.lineWidth = 2; c.beginPath(); c.moveTo(7, -14); c.quadraticCurveTo(13, -14, 11, -4); c.stroke(); }
+  if (st === 'cancel') { c.fillStyle = '#7d858d'; c.fillRect(-8, -9, 2.5, 10); c.fillRect(5.5, -9, 2.5, 10); round(c, -11, -18, 22, 10, 2); c.fillStyle = '#c9ced3'; c.fill(); drawIcon(c, 'cancel', 0, -13, 9, '#4a5056'); }
+  if (st === 'idle') { for (let i = 0; i < 2; i += 1) { const k = still ? 0.35 + i * 0.4 : mod(t / 3 + i / 2, 1); c.globalAlpha = Math.sin(k * Math.PI) * 0.8; write(c, 'z', -4 + k * 11, -5 - k * 14, font(9 + k * 4, 700), pal.sub, 'center'); } c.globalAlpha = 1; }
+  c.restore();
+}
+// 달리는 기차에 봐야 할 일이 섞여 있으면 그 칸을 크게 띄운다
+function pin(c, train, st, t, still) { const at = train.now.find((one) => one.unit.st === st); if (!at) return; const color = ST[st][3]; halo(c, at.x, at.y, st, t, still, 9); dot(c, at.x, at.y, 9.5, '#fff'); dot(c, at.x, at.y, 8.2, color); write(c, st === 'ask' ? '?' : '!', at.x, at.y + 0.8, font(12.5, 800), st === 'ask' ? '#3a2a00' : '#fff', 'center'); }
+const small = (c, st, x, y, t, still, k) => { c.save(); c.translate(x, y); c.scale(k, k); prop(c, st, 0, 0, t, still); c.restore(); };
+const halo = (c, x, y, st, t, still, r = 15, flat = 1, grow = 15) => { const k = still ? 0.35 : mod(t / 1.5, 1); c.globalAlpha = still ? 0.8 : 1 - k; c.strokeStyle = ST[st][3]; c.lineWidth = 2.5; c.beginPath(); c.ellipse(x, y, r + k * grow, (r + k * grow) * flat, 0, 0, TAU); c.stroke(); c.globalAlpha = 1; };
+
+// 담당 하나의 칸들: 이름칸 하나에 일마다 한 칸. nose 는 양 끝의 운전석
+const NAMEF = font(11.5, 700);
+function unitsOf(one, { nose = 0, engine = 0, car = 13 }) {
+  const shown = byNeed(one); const over = shown.length > CARS ? shown.length - CARS + 1 : 0; const cars = shown.slice(0, over ? CARS - 1 : CARS).map((item) => ({ kind: 'car', len: car, st: item.st }));
+  if (over) cars.push({ kind: 'car', len: car, st: 'cancel', more: `+${over}` });
+  return [...(nose ? [{ kind: 'nose', len: nose }] : []), engine ? { kind: 'engine', len: engine } : { kind: 'name', len: Math.ceil(widthOf(one.name, NAMEF)) + 10, text: one.name }, ...cars, ...(nose ? [{ kind: 'nose', len: nose, tail: true }] : [])];
+}
+const longestOf = (agents, shape2) => Math.max(...agents.map((one) => unitsOf({ ...one, tasks: Array.from({ length: Math.max(1, one.cap) }, () => ({ st: 'work' })) }, shape2).reduce((sum, unit) => sum + unit.len + 1.5, -1.5)));
+
+// 위에서 본 기차. 1·2 번 시안이 쓴다
+function flatTrain(c, train, t, still, h, dim) {
+  const one = train.agent; const { color } = one.project; const st = parkedAs(one); const parked = train.mode === 'park'; const broken = parked && st === 'fail'; const units = train.units.map((unit) => ({ unit, ...train.line.place(train, unit) }));
+  c.globalAlpha = dim ? 0.22 : 1;
+  const moving = train.mode !== 'park'; const lead = train.flip ? units.at(-1) : units[0];
+  if (pal.beam && moving) { c.save(); c.translate(lead.x, lead.y); c.rotate(lead.a); const g = c.createLinearGradient(4, 0, 46, 0); g.addColorStop(0, `rgba(255,240,176,${pal.beam})`); g.addColorStop(1, 'rgba(255,240,176,0)'); shape(c, [[4, -3], [46, -13], [46, 13], [4, 3]], g); c.restore(); }
+  units.forEach(({ unit, x, y, a }, i) => {
+    c.save(); c.translate(x, y); if (broken) { c.translate(0, i % 2 ? 2.5 : -1.5); a += (i % 2 ? -1 : 1) * 0.13; if (!still) c.translate(wave(t, 0.13) * 0.5, 0); } c.rotate(a);
+    const l = unit.len; round(c, -l / 2 + 1, -h / 2 + 2.5, l, h, 4); c.fillStyle = '#0000003a'; c.fill();
+    if (unit.kind === 'nose') { const front = Boolean(unit.tail) === train.flip; const dir = front ? 1 : -1; c.beginPath(); c.moveTo(-dir * l / 2, -h / 2); c.lineTo(dir * l * 0.05, -h / 2); c.quadraticCurveTo(dir * l / 2, -h / 2, dir * l / 2, 0); c.quadraticCurveTo(dir * l / 2, h / 2, dir * l * 0.05, h / 2); c.lineTo(-dir * l / 2, h / 2); c.closePath(); c.fillStyle = mix(color, '#000000', 0.28); c.fill(); c.fillStyle = '#d6efff'; c.fillRect(dir > 0 ? -l * 0.12 : -l * 0.08, -h * 0.28, l * 0.2, h * 0.56); const lamp = moving ? (front ? '#fff6c4' : '#ff5a4d') : '#8a8f96'; dot(c, dir * l * 0.3, -h * 0.26, 1.4, lamp); dot(c, dir * l * 0.3, h * 0.26, 1.4, lamp); }
+    else if (unit.kind === 'name') { round(c, -l / 2, -h / 2, l, h, unit.solo ? h / 2 : 3.5); c.fillStyle = st === 'cancel' && parked ? '#6d737a' : color; c.fill(); c.strokeStyle = '#ffffff'; c.lineWidth = 1.3; c.stroke(); if (Math.cos(a) < -0.01) c.rotate(Math.PI); write(c, unit.text, 0, 0.8, NAMEF, '#fff', 'center'); }
+    else { round(c, -l / 2, -h / 2, l, h, 3); c.fillStyle = ST[unit.st][3]; c.fill(); c.strokeStyle = '#ffffff'; c.lineWidth = 1.3; c.stroke(); const dark = unit.st === 'ask' ? '#3a2a00' : '#fff'; if (Math.cos(a) < -0.01) c.rotate(Math.PI); if (unit.more) write(c, unit.more, 0, 0.8, font(8.5, 800), '#fff', 'center'); else drawIcon(c, unit.st, 0, 0, 9, dark); }
+    c.restore();
+  });
+  c.globalAlpha = 1; train.now = units;
+}
+const tally = (project) => ORDER.map((st) => [st, project.agents.filter((one) => !one.checker && (st === 'work' ? running(one) : mainOf(one) === st)).length]).filter(([, n]) => n);
+function counts(c, project, x, y, left) { // 오른쪽 끝에 맞춰 적는다. 좁으면 사이를 줄이고, 그래도 모자라면 덜 급한 것부터 뺀다
+  const f = font(12, 700); const list = tally(project).map(([st, n]) => [st, String(n), widthOf(String(n), f) + 14]); if (!list.length) { write(c, '모두 쉬는 중', x, y, font(12), pal.sub, 'right'); return; }
+  let sum = list.reduce((all, one) => all + one[2], 0); while (sum + (list.length - 1) * 5 > x - left) sum -= list.pop()[2];
+  const gap = Math.min(11, (x - left - sum) / list.length); let at = x; for (const [st, n, w] of list.reverse()) { write(c, n, at, y, f, ink(st), 'right'); drawIcon(c, st, at - w + 5, y - 0.5, 11, ink(st)); at -= w + gap; }
+}
+
+// ── 1. 프로젝트별 순환선 ── 고리 안쪽이 그 프로젝트의 차고다. 담당마다 선로와 안내판이 있어 기차가 나가 있어도 글이 남는다
+const SHAPE1 = { nose: 9, car: 14 };
+function ringScene(all, W) {
+  const cols = clamp(Math.floor(W / 470), 1, Math.min(4, all.length)); const gap = 14; const w = (W - gap * (cols - 1)) / cols; const tops = new Array(cols).fill(0);
+  const cells = all.map((project) => { const at = tops.indexOf(Math.min(...tops)); const cell = ringCell(project, Math.min(w, 860)); cell.x = at * (w + gap) + (w - cell.w) / 2; cell.y = tops[at]; tops[at] += cell.h + gap; return cell; });
+  return { cells, h: Math.max(...tops) - gap };
+}
+function ringCell(project, w) {
+  const { agents } = project; const longest = longestOf(agents, SHAPE1); const two = w >= 440 ? 2 : 1; const [x0, x1, y0] = [17, w - 17, 60]; const deep = 16 + longest + 30; const r = 16; const inner = 15;
+  let extra = 0; let rows; let y1; let ring;
+  do { // 고리가 기차를 모두 담을 만큼 길어질 때까지 줄 사이를 벌린다
+    const ends = new Array(two).fill(y0 + inner + 8);
+    rows = agents.map((agent) => { const col = ends.indexOf(Math.min(...ends)); const h = 52 + agent.cap * 15 + extra; const row = { agent, col, top: ends[col], h, y: ends[col] + h - 15 }; ends[col] += h; return row; });
+    y1 = Math.max(...ends) + 30; ring = makePath([[x0, y1], [x0, y0], [x1, y0], [x1, y1]], 28, true); extra += 3;
+  } while (ring.len < agents.length * (longest + GAP + 1));
+  const mid = w / 2; const span = two === 2 ? mid - x0 - inner - 8 : x1 - x0 - inner * 2;
+  const spurs = rows.map((row) => { const right = row.col === 1; const x = right ? x1 : x0; const end = right ? x1 - deep : x0 + deep; const s = right ? -1 : 1; const { y, agent } = row; // 오른쪽은 내려가고 왼쪽은 올라간다
+    const into = makePath([[x, y + s * r], [x, y], [end, y]], r); const out = makePath([[end, y], [x, y], [x, y - s * r]], r);
+    Object.assign(row, { x: right ? mid + 8 : x0 + inner, w: span, prop: [end + (right ? -15 : 15), y + 9] });
+    return { agent, in: into, out, back: true, pad: 5, from: ring.near(x, y + s * r), to: ring.near(x, y - s * r), row }; });
+  const line = new Line(ring, spurs, (one) => unitsOf(one, SHAPE1), longest); const h = y1 + 18;
+  return { project, w, h, line, zones: rows.map((row) => ({ agent: row.agent, x: row.x, y: row.top, w: row.w, h: row.h })),
+    back(c) {
+      round(c, 0, 0, w, h, 16); c.fillStyle = pal.grass; c.fill(); c.save(); c.clip(); c.fillStyle = pal.grass2; c.beginPath(); c.ellipse(w * 0.8, 10, w * 0.34, 46, 0, 0, TAU); c.fill();
+      // 역사
+      c.fillStyle = pal.house; c.fillRect(16, 18, 34, 25); shape(c, [[11, 19], [33, 6], [55, 19]], project.color); c.fillStyle = pal.lit; c.fillRect(21, 25, 7, 7); c.fillRect(38, 25, 7, 7); c.fillStyle = '#8a6242'; c.fillRect(30, 30, 6, 13); c.restore();
+      round(c, x0 + 11, y0 + 11, x1 - x0 - 22, y1 - y0 - 22, 18); c.fillStyle = pal.panel; c.fill(); c.strokeStyle = pal.line; c.lineWidth = 1;
+      for (const row of rows) if (row.top > y0 + inner + 8) { c.beginPath(); c.moveTo(row.x, row.top + 0.5); c.lineTo(row.x + row.w, row.top + 0.5); c.stroke(); }
+      for (const spur of spurs) { rails(c, spur.in, undefined, 0.72); rails(c, spur.out, undefined, 0.72); const right = spur.row.col === 1; c.fillStyle = '#c0453c'; c.fillRect(right ? x1 - deep - 3 : x0 + deep, spur.row.y - 6, 3, 12); }
+      rails(c, ring);
+    },
+    text(c) {
+      const f = font(16, 700); const crew = `담당 ${agents.length - 1}명`; write(c, project.name, 64, 24, f, pal.ink); if (w < 440) { write(c, crew, 72 + widthOf(project.name, f), 25, font(12), pal.sub); counts(c, project, w - 14, 43, 62); } else { write(c, crew, 64, 42, font(12), pal.sub); counts(c, project, w - 16, 31, 180); }
+      for (const row of rows) { const one = row.agent; const need = urgent(one); if (need) { round(c, row.x - 5, row.top + 3, row.w + 8, row.h - 5, 8); c.fillStyle = `${ST[need][3]}2b`; c.fill(); c.strokeStyle = ST[need][3]; c.lineWidth = 1.5; c.stroke(); }
+        const name = widthOf(one.name, font(13, 700)); write(c, one.name, row.x, row.top + 14, font(13, 700), pal.ink); const list = byNeed(one);
+        const rest = !list.length ? '쉬는 중' : list.length > CARS ? `일 ${list.length}개` : ''; if (rest) write(c, rest, row.x + name + 8, row.top + 14.5, font(12), pal.sub);
+        list.slice(0, one.cap).forEach((item, i) => { const y = row.top + 30 + i * 15; drawIcon(c, item.st, row.x + 5, y, 10, ink(item.st)); const f = font(12, 600); write(c, ST[item.st][0], row.x + 14, y, f, ink(item.st)); const x = row.x + 20 + widthOf(ST[item.st][0], f); write(c, fit(item.line, font(12), row.x + row.w - x), x, y, font(12), pal.sub); }); }
+    },
+    draw(c, t, still, hot) {
+      for (const train of line.trains) { const { row } = train.spur; const st = parkedAs(train.agent); const off = hot && hot !== train.agent;
+        if (train.mode === 'park') { if (st === 'idle') { const right = row.col === 1; const x = right ? x1 - deep + 1 : x0 + deep - train.len - 13; c.globalAlpha = off ? 0.2 : 1; round(c, x, row.y - 12, train.len + 12, 24, 4); c.fillStyle = mix(project.color, look.theme === 'dark' ? '#1c2120' : '#ffffff', 0.72); c.fill(); c.globalAlpha = 1; } }
+        flatTrain(c, train, t, still, 16, off);
+        if (train.mode === 'park' && !running(train.agent)) { c.globalAlpha = off ? 0.25 : 1; small(c, st, ...row.prop, t, still, 0.78); c.globalAlpha = 1; if (st === 'fail') cloudy(c, train.now[1].x, row.y - 4, still ? 0.8 : t, '#6b7078', { rise: 20 }); if (URGENT.includes(st) && !off) halo(c, row.prop[0], row.prop[1] - 9, st, t, still, 8, 1, 7); }
+      }
+      for (const train of line.trains) { const st = urgent(train.agent); if (st && train.mode !== 'park') pin(c, train, st, t, still); if (hot === train.agent) spot(c, train); }
+    } };
+}
+function spot(c, train, map = (x, y) => [x, y]) { const list = train.now; const xs = list.map((one) => map(one.x, one.y)); const [l, r2] = [Math.min(...xs.map((p) => p[0])), Math.max(...xs.map((p) => p[0]))]; const [a, b] = [Math.min(...xs.map((p) => p[1])), Math.max(...xs.map((p) => p[1]))]; c.strokeStyle = look.theme === 'dark' ? '#fff' : '#111'; c.lineWidth = 2; c.setLineDash([5, 4]); round(c, l - 26, a - 18, r2 - l + 52, b - a + 36, 16); c.stroke(); c.setLineDash([]); }
+
+// ── 2. 도시 노선도 ── 노선마다 색이 다르고, 모두 가운데 중앙역에 닿는다. 정거장이 담당이고 멈춘 기차는 정거장 옆 선로에 선다
+const SHAPE2 = { car: 14 };
+const PITCH = 76;
+function cityScene(all, W) {
+  const two = W >= 860 && all.length > 1; const hub = two ? 46 : 38; const w = two ? W / 2 : W; const tops = two ? [0, 0] : [0];
+  const cells = all.map((project) => { const at = tops.indexOf(Math.min(...tops)); const cell = cityCell(project, w, two && at === 0 ? -1 : 1, hub, tops[at]); cell.x = at * w; cell.y = tops[at]; cell.gx = cell.x; tops[at] += cell.h; return cell; });
+  const h = Math.max(...tops); // 짧은 쪽은 거리와 역으로 채워 가운데 역이 끊기지 않게 한다
+  tops.forEach((top, at) => { if (h - top > 1) cells.push({ filler: true, x: at * w, y: top, w, h: h - top, zones: [], back(c) { city(c, at * w, top, w, h - top); station(c, w, h - top, two && at === 0 ? -1 : 1, hub, false); }, text() {}, draw() {} }); });
+  return { cells, h };
+}
+function city(c, gx, gy, w, h) { // 전체 좌표로 그려, 칸이 나뉘어도 거리와 강이 이어진다
+  c.fillStyle = pal.road; c.fillRect(0, 0, w, h); const [bw, bh] = [74, 58];
+  for (let i = Math.floor(gx / bw); i * bw < gx + w; i += 1) for (let j = Math.floor(gy / bh); j * bh < gy + h; j += 1) { const n = rnd(i * 13 + j * 71); const [x, y] = [i * bw - gx + 3, j * bh - gy + 3]; round(c, x, y, bw - 6, bh - 6, 5); c.fillStyle = n < 0.17 ? pal.park : pal.city; c.fill();
+    if (n < 0.17) for (let k = 0; k < 3; k += 1) dot(c, x + 12 + k * 21, y + 14 + rnd(i + j + k) * 26, 6, pal.tree); else for (let k = 0; k < 4; k += 1) { c.fillStyle = pal.block; round(c, x + 6 + (k % 2) * 30, y + 6 + (k > 1 ? 22 : 0), 24 - rnd(i * k + j) * 8, 16, 2); c.fill(); } }
+  c.strokeStyle = pal.water; c.lineWidth = 34; c.lineJoin = 'round'; c.beginPath(); for (let y = -20; y <= h + 20; y += 12) { const x = 250 + Math.sin((y + gy) / 170) * 70 - gx; if (y === -20) c.moveTo(x, y); else c.lineTo(x, y); } c.stroke();
+}
+function station(c, w, h, side, hub, top) {
+  const x = side < 0 ? w - hub : 0; c.fillStyle = pal.hub; c.fillRect(x, 0, hub, h); c.fillStyle = pal.hub2; c.fillRect(side < 0 ? x : hub - 4, 0, 4, h);
+  c.strokeStyle = pal.hub2; c.lineWidth = 2; for (let y = 10; y < h; y += 26) { c.beginPath(); c.moveTo(side < 0 ? w : 0, y); c.lineTo(side < 0 ? w - 14 : 14, y + 13); c.lineTo(side < 0 ? w : 0, y + 26); c.stroke(); }
+  if (top) { c.fillStyle = '#5f5ad0'; if (side < 0 || w > 800) round(c, w - hub + 4, 4, hub * 2, 22, 6); else round(c, side > 0 && hub === 46 ? 4 - hub : 2, 4, hub === 46 ? hub * 2 - 8 : hub - 4, 22, 6); c.fill(); }
+}
+function cityCell(project, w, side, hub, gy) {
+  const { agents } = project; const longest = longestOf(agents, SHAPE2); const hx = side < 0 ? w - hub / 2 - 4 : hub / 2 + 4; const ox = side < 0 ? 12 : w - 12; const s = side; const bendR = 17;
+  const ix = hx + s * (hub / 2 + 20); const room = Math.abs(ox - ix) - bendR * 2 - 4; const each = Math.max(1, Math.floor(room / Math.max(188, longest + 74))); const span = room / each;
+  const rowsN = Math.max(2, Math.ceil(agents.length / each / 2) * 2); const low = w < 360; /* 좁으면 상태별 수를 둘째 줄에 적는다 */ const top = low ? 124 : 97; const ys = Array.from({ length: rowsN }, (_, j) => top + j * PITCH); const h = ys.at(-1) + 26;
+  const points = [[hx, ys[0]]]; ys.forEach((y, j) => { if (j % 2 === 0) points.push([ox, y], [ox, ys[j + 1]]); else if (j < rowsN - 1) points.push([ix, y], [ix, ys[j + 1]]); else points.push([hx, y]); });
+  const ring = makePath(points, bendR, true);
+  const spurs = agents.map((agent, n) => { const j = Math.floor(n / each); const dir = j % 2 ? -s : s; const slot = j % 2 ? each - 1 - (n % each) : n % each; const near = ix + s * (bendR + 2 + slot * span); const a = dir === s ? near + s * 4 : near + s * (span - 4); const b = dir === s ? near + s * (span - 4) : near + s * 4; const y = ys[j]; const up = 20;
+    const path = makePath([[a, y], [a + dir * up, y - up], [b - dir * up, y - up], [b, y]], 12); const flat = Math.abs(b - a) - up * 2; const left = Math.min(a, b);
+    return { agent, in: path, out: path, stop: (len) => 27 + (flat + len) / 2, from: ring.near(a, y), to: ring.near(b, y), y: y - up, mid: (a + b) / 2, dir, tag: { x: left + 6, y: y - up - 42, w: Math.abs(b - a) - 12, h: 31 } }; });
+  const line = new Line(ring, spurs, (one) => { const list = unitsOf(one, SHAPE2); if (list.length === 1) list[0].solo = true; return list; }, longest);
+  return { project, w, h, line, zones: spurs.map((spur) => ({ agent: spur.agent, ...spur.tag, h: spur.tag.h + 24 })),
+    back(c) {
+      city(c, this.gx, gy, w, h); station(c, w, h, side, hub, false);
+      const stroke = (path, width, color) => { path.line(c); c.lineWidth = width; c.strokeStyle = color; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(); }; const edge = look.theme === 'dark' ? '#12151a' : '#ffffff';
+      for (const spur of spurs) stroke(spur.in, 11, edge); stroke(ring, 13, edge); for (const spur of spurs) stroke(spur.in, 5, mix(project.color, look.theme === 'dark' ? '#000000' : '#ffffff', 0.3)); stroke(ring, 7, project.color);
+      // 달리는 쪽을 알리는 무늬
+      c.strokeStyle = '#ffffffb0'; c.lineWidth = 1.6; for (let d = 20; d < ring.len; d += 46) { const [x, y] = ring.at(d); const [x2, y2] = ring.at(d + 2); c.save(); c.translate(x, y); c.rotate(Math.atan2(y2 - y, x2 - x)); c.beginPath(); c.moveTo(-1.5, -2.2); c.lineTo(1.5, 0); c.lineTo(-1.5, 2.2); c.stroke(); c.restore(); }
+      for (const spur of spurs) { dot(c, spur.mid, spur.y + 20, 5, edge); dot(c, spur.mid, spur.y + 20, 3.5, '#fff'); }
+    },
+    text(c) {
+      const name = widthOf(project.name, font(14, 700)); const x = side < 0 ? 12 : hub + 10; const most = w - hub - 24; round(c, x, 6, name + 22, 25, 8); c.fillStyle = project.color; c.fill(); write(c, project.name, x + 11, 19.5, font(14, 700), '#fff');
+      const list = tally(project); const wide = list.length ? list.reduce((sum, [, n]) => sum + widthOf(String(n), font(12, 700)) + 25, 12) : 88; const from = low ? x : x + name + 28; const room2 = Math.min(wide, low ? w - from - 6 : most - name - 34); const line2 = low ? 34 : 6; round(c, from, line2, room2, 25, 8); c.fillStyle = pal.plate; c.fill(); counts(c, project, from + room2 - 9, line2 + 13, from + 4);
+      for (const spur of spurs) { const one = spur.agent; const { x: tx, y: ty, w: tw, h: th } = spur.tag; const st = mainOf(one); const need = urgent(one); const main = byNeed(one)[0]; round(c, tx, ty, tw, th, 7); c.fillStyle = pal.plate; c.fill(); if (need) { c.fillStyle = `${ST[need][3]}33`; c.fill(); } c.strokeStyle = need ? ST[need][3] : pal.line; c.lineWidth = need ? 1.8 : 1; c.stroke();
+        const nameW = widthOf(one.name, font(12.5, 700)); write(c, one.name, tx + 7, ty + 9.5, font(12.5, 700), pal.ink); drawIcon(c, st, tx + nameW + 17, ty + 9.5, 10, ink(st)); const more = one.tasks.length > 1 ? ` 외 ${one.tasks.length - 1}` : ''; write(c, fit(ST[st][0], font(12, 600), tw - nameW - 28 - widthOf(more, font(11.5))), tx + nameW + 26, ty + 10, font(12, 600), ink(st)); if (more) write(c, more, tx + tw - 6, ty + 10, font(11.5), pal.sub, 'right');
+        write(c, fit(main?.line ?? (one.checker ? '검증할 것을 기다림' : '맡은 일 없음'), font(11.5), tw - 13), tx + 7, ty + 22.5, font(11.5), pal.sub); }
+    },
+    draw(c, t, still, hot) {
+      // 중앙역을 오가는 사람
+      for (let i = 0; i < h / 34; i += 1) { const k = still ? rnd(i) : mod(t / (9 + rnd(i) * 8) + rnd(i + 5), 1); const y = (i % 2 ? k : 1 - k) * h; dot(c, (side < 0 ? w - 7 : 7) - side * -(rnd(i + 9) * 8 - 4), y, 2.6, ['#e8a35c', '#6fa8dc', '#c27ba0', '#93c47d'][i % 4]); }
+      for (const train of line.trains) { const st = parkedAs(train.agent); const off = hot && hot !== train.agent; const { spur } = train; flatTrain(c, train, t, still, 15, off);
+        if (train.mode === 'park' && !running(train.agent)) { const x = spur.mid + spur.dir * (train.len / 2 + 15); c.globalAlpha = off ? 0.25 : 1; small(c, st, x, spur.y + 8, t, still, st === 'turn' ? 0.68 : 0.78); c.globalAlpha = 1; if (URGENT.includes(st) && !off) halo(c, x, spur.y - 2, st, t, still, 9, 1, 8); }
+      }
+      for (const train of line.trains) { const st = urgent(train.agent); if (st && train.mode !== 'park') pin(c, train, st, t, still); if (hot === train.agent) spot(c, train); }
+    } };
+}
+
+// ── 3. 미니어처 기차 마을 ── 비스듬히 내려다본 받침대 위의 마을. 마을마다 땅과 나무의 색이 다르다
+const LAND = [['#9ccf7a', '#ffb7c9', '#ff94b0'], ['#8fc9a0', '#4f9f6d', '#6fbf86'], ['#dfe8ef', '#8fb3a5', '#e8f3f0'], ['#e3c27c', '#d9772f', '#f0a24a'], ['#a9d6b5', '#3f8f8a', '#5fb5a8'], ['#c9b6e6', '#9a6fd0', '#b994e6'], ['#a6cf6b', '#5c9438', '#82b955'], ['#e8cfa4', '#7fae4d', '#a3cb6c']];
+function villageScene(all, W) {
+  const cols = W >= 1040 && all.length > 1 ? 2 : 1; const w = W / cols; const tops = new Array(cols).fill(0);
+  const cells = all.map((project) => { const at = tops.indexOf(Math.min(...tops)); const cell = villageCell(project, Math.min(w, 900)); cell.x = at * w + (w - cell.w) / 2; cell.y = tops[at]; tops[at] += cell.h; return cell; });
+  return { cells, h: Math.max(...tops) };
+}
+const SHAPE3 = { engine: 25, car: 17 };
+const sprites = new Map();
+function villageCell(project, w) {
+  const { agents } = project; const longest = longestOf(agents, SHAPE3); const one = w < 500; const rowsN = one ? agents.length : Math.ceil(agents.length / 2); const slant = one ? Math.min(0.1, (w * 0.13) / (58 * rowsN)) : 0.2; const labelW = 88; const nameW = Math.max(...agents.map((x) => widthOf(x.name, NAMEF))) + 14;
+  const leg = 14 + longest + 26 + 12; const [front, side, behind] = [22, 26, 78]; let k = 1.04; let rowH = 0; let ring; let sizeX; let sizeY; let strip;
+  for (;;) { // 폭에 들어갈 때까지 조금씩 줄이고, 고리가 짧으면 줄 사이를 벌린다
+    k -= 0.04; rowH = Math.max(rowH, 30 / (0.52 * k)); sizeY = 46 + rowsN * rowH + 34; const free = w - 14 - slant * k * (sizeY + front + behind) - 0.93 * k * side * 2; const need = one ? leg * k * 0.93 + labelW : 2 * (leg * k * 0.93 + labelW); strip = free - need; if (strip < (one ? nameW / 2 + 18 : 10) && k > 0.5) continue;
+    sizeX = Math.max(free, need) / (0.93 * k); if (!one) { const cap = (need + 150) / (0.93 * k); sizeX = Math.min(sizeX, cap); } ring = makePath([[0, sizeY], [0, 0], [sizeX, 0], [sizeX, sizeY]], 30, true);
+    const wide = Math.max(longest, nameW / (0.93 * k)); if (ring.len >= agents.length * (wide + GAP + 1)) { ring.wide = wide; break; } rowH += 4; k += 0.04;
+  }
+  const up = 0.86 * k; const high = 58 * k; const rise = 0.13 * k; const usedW = 0.93 * k * (sizeX + side * 2) + slant * k * (sizeY + front + behind); const ox = (w - usedW) / 2 + 0.93 * k * side + slant * k * behind; const oy = 26 + high + 0.52 * k * behind + rise * (sizeX + side);
+  const P = (x, y, z = 0) => [ox + 0.93 * k * x + slant * k * y, oy - rise * x + 0.52 * k * y - up * z]; const h = P(-side, sizeY + front)[1] + 24 * k + 10;
+  const spurSide = (train) => train.spur.s; // 기차 꼬리 쪽, 고리와의 사이에 소품을 둔다
+  const eye = [-slant / 0.93, 1]; // 보는 쪽. 이쪽을 향한 옆면만 보인다
+  const spurs = agents.map((agent, n) => { const right = one || n % 2 === 1; const y = 46 + (one ? n : Math.floor(n / 2)) * rowH + rowH / 2 - 4; const x = right ? sizeX : 0; const s = right ? -1 : 1; const end = x + s * leg; const g = 12; const [a, b] = right ? [y - g, y + g] : [y + g, y - g]; const d = right ? 1 : -1;
+    const path = makePath([[x, a - d * 14], [x, a], [end, a], [end, b], [x, b], [x, b + d * 14]], 12); const stop = path.near(end - s * 13, a);
+    return { agent, in: path, out: path, stop: () => stop, from: ring.near(x, a - d * 14), to: ring.near(x, b + d * 14), y, a, end, s, label: P(end + s * 4, y) }; });
+  const line = new Line(ring, spurs, (x) => unitsOf(x, SHAPE3), ring.wide); const [ground, leafA, leafB] = LAND[project.id].map((color) => mix(color, '#141c33', pal.night)); const dusk = (color) => mix(color, '#141c33', pal.night * 0.8);
+  // 상자 하나: 보이는 옆면과 윗면
+  const block = (c, x, y, l, d, z0, z1, top, wall, map = P) => { const at = [[-l / 2, -d / 2], [l / 2, -d / 2], [l / 2, d / 2], [-l / 2, d / 2]].map(([a, b]) => [x + a, y + b]); shape(c, [map(...at[3], z0), map(...at[2], z0), map(...at[2], z1), map(...at[3], z1)], wall); shape(c, [map(...at[0], z0), map(...at[3], z0), map(...at[3], z1), map(...at[0], z1)], mix(wall, '#000000', 0.2)); shape(c, at.map(([a, b]) => map(a, b, z1)), top); };
+  const house = (c, x, y, l, d, z, wall, roof) => { block(c, x, y, l, d, 0, z, wall, wall); const [a, b, e] = [l / 2 + 2, d / 2 + 2, z + d * 0.55]; shape(c, [P(x - l / 2, y - d / 2, z), P(x - l / 2, y + d / 2, z), P(x - l / 2, y, e - 1)], mix(wall, '#000000', 0.2)); shape(c, [P(x - a, y - b, z - 1), P(x + a, y - b, z - 1), P(x + a, y, e), P(x - a, y, e)], mix(roof, '#000000', 0.18)); shape(c, [P(x - a, y + b, z - 1), P(x + a, y + b, z - 1), P(x + a, y, e), P(x - a, y, e)], roof);
+    for (let i = 0; i < Math.floor(l / 13); i += 1) { const wx = x - l / 2 + 5 + i * 13; shape(c, [P(wx, y + d / 2, z * 0.35), P(wx + 6, y + d / 2, z * 0.35), P(wx + 6, y + d / 2, z * 0.75), P(wx, y + d / 2, z * 0.75)], pal.lit); } };
+  const plant = (c, x, y, s) => tree(c, ...P(x, y), s * k * 1.15, leafA, leafB);
+  const millAt = [sizeX * 0.86, -behind + 30]; const homes = [0.3, 0.47, 0.64].map((q, i) => ({ x: sizeX * q, y: -behind + 24 + (i % 2) * 14, l: 40 - i * 4, d: 24, z: 20 + i * 3 }));
+  function sprite(kind, color, st, angle) { // 방향마다 한 번만 그려 두고 다시 쓴다
+    const n = Math.round(mod(angle, TAU) / TAU * 96) % 96; const key = `${kind}${color}${st}${n}${k.toFixed(2)}${one}${look.theme}${dpr}`; const old = sprites.get(key); if (old) return old;
+    const size = 74; const cv = document.createElement('canvas'); cv.width = cv.height = size * dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr); c.translate(size / 2, size / 2 + 8); const q = (n / 96) * TAU; const [cos, sin] = [Math.cos(q), Math.sin(q)];
+    const M = (x, y, z) => { const [X, Y] = [x * cos - y * sin, x * sin + y * cos]; return [0.93 * k * X + slant * k * Y, -rise * X + 0.52 * k * Y - up * z]; };
+    const part = (x, l, d, z0, z1, top, wall) => { const at = [[x - l / 2, -d / 2], [x + l / 2, -d / 2], [x + l / 2, d / 2], [x - l / 2, d / 2]]; [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([nx, ny], i) => { const [X, Y] = [nx * cos - ny * sin, nx * sin + ny * cos]; if (X * eye[0] + Y * eye[1] <= 0) return; const [a, b] = [at[i], at[(i + 1) % 4]]; shape(c, [M(...a, z0), M(...b, z0), M(...b, z1), M(...a, z1)], mix(wall, '#000000', 0.12 + 0.22 * Math.abs(X))); }); shape(c, at.map(([a, b]) => M(a, b, z1)), top); };
+    c.globalAlpha = 0.25; const l = kind === 'engine' ? 25 : 17; shape(c, [[-l / 2, -8], [l / 2, -8], [l / 2, 8], [-l / 2, 8]].map(([a, b]) => { const [x, y] = M(a, b, 0); return [x + 3, y + 2]; }), '#000'); c.globalAlpha = 1;
+    const depth = (x) => x * sin; const parts = kind === 'engine' ? [[-7.500, 11, 14, 4, 19, mix(color, '#ffffff', 0.35), color], [5, 14, 10, 4, 14, mix(color, '#ffffff', 0.18), color], [8, 4.500, 4.500, 14, 21, '#5a6068', '#33383e']] : [[0, 17, 13.5, 4, 15, mix(color, '#ffffff', 0.25), color]];
+    part(0, l, 12, 1, 4, '#3a4047', '#23282d'); parts.sort((a, b) => depth(a[0]) - depth(b[0])).forEach((p) => part(...p)); if (kind === 'engine' && depth(8) < depth(-7.500)) part(...parts.find((p) => p[1] === 11));
+    if (kind !== 'engine') { const [x, y] = M(0, 0, 15); dot(c, x, y, 5.6 * Math.max(0.85, k), '#ffffff'); drawIcon(c, st, x, y, 8 * Math.max(0.85, k), color); }
+    const made = { cv, size }; sprites.set(key, made); return made;
+  }
+  return { project, w, h, line, zones: spurs.map((spur) => ({ agent: spur.agent, x: Math.min(spur.label[0], spur.label[0] + spur.s * labelW), y: spur.label[1] - 14, w: labelW, h: 28 })), map: P,
+    back(c) {
+      const [l, r, f, b] = [-side, sizeX + side, sizeY + front, -behind]; // 받침대
+      c.globalAlpha = 0.22; shape(c, [P(l, f, -28), P(r + 8, f + 8, -28), P(r + 8, b, -28), P(l, b, -20)], '#000'); c.globalAlpha = 1; shape(c, [P(l, f), P(r, f), P(r, f, -22), P(l, f, -22)], dusk('#a8794f')); shape(c, [P(l, f, -14), P(r, f, -14), P(r, f, -22), P(l, f, -22)], dusk('#8b613d')); shape(c, [P(l, b), P(l, f), P(l, f, -22), P(l, b, -22)], dusk('#7d5636')); shape(c, [P(l, b), P(r, b), P(r, f), P(l, f)], ground);
+      c.save(); c.beginPath(); [P(l, b), P(r, b), P(r, f), P(l, f)].forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.clip(); const light = mix(ground, '#ffffff', 0.12); for (let i = 0; i < 9; i += 1) { const [x, y] = P(rnd(i + project.id) * sizeX, rnd(i * 3 + project.id) * sizeY); c.fillStyle = light; c.beginPath(); c.ellipse(x, y, 46 * k, 15 * k, -0.1, 0, TAU); c.fill(); }
+      c.strokeStyle = pal.water; c.lineWidth = 13 * k; c.beginPath(); c.moveTo(...P(l - 9, b + 58)); c.bezierCurveTo(...P(sizeX * 0.2, b + 40), ...P(sizeX * 0.3, b + 70), ...P(sizeX * 0.55, b + 58)); c.bezierCurveTo(...P(sizeX * 0.75, b + 48), ...P(sizeX * 0.9, b + 66), ...P(r + 9, b + 56)); c.stroke(); c.restore();
+      for (const spur of spurs) rails(c, spur.in, P, 0.62 * k); rails(c, ring, P, 0.88 * k);
+      const walls = ['#fff1dc', '#ffe0c2', '#e6eef7'].map(dusk); const list = [...homes.map((o, i) => [o.y, () => house(c, o.x, o.y, o.l, o.d, o.z, walls[i], i === 1 ? project.color : dusk(['#d9694f', '', '#5f86b8'][i]))]), [millAt[1], () => { block(c, ...millAt, 15, 15, 0, 30, walls[0], walls[0]); const [x, y] = P(...millAt, 30); shape(c, [[x - 11 * k, y + 2], [x + 11 * k, y], [x, y - 11 * k]], dusk('#b5563f')); }], ...Array.from({ length: 9 }, (_, i) => { const x = (0.03 + 0.118 * i) * sizeX; const y = -behind + 8 + rnd(i * 5 + project.id) * 12; return [y, () => plant(c, x, y, 0.85 + rnd(i) * 0.3)]; }), ...(strip > 34 && !one ? spurs.filter((_, i) => i % 2 === 0).map((spur, i) => [spur.y, () => plant(c, sizeX / 2 + (i % 2 ? 7 : -7), spur.y + 8, 0.8)]) : [])];
+      list.sort((a, b2) => a[0] - b2[0]).forEach(([, go]) => go());
+    },
+    text(c) {
+      const f = font(14.5, 700); const [x, y] = P(sizeX * 0.02, -behind + 30, 0); const nw = widthOf(project.name, f) + 22; const left = clamp(x - 6, 4, w - nw - 4); c.fillStyle = '#8a6242'; c.fillRect(left + 12, y - 26, 3, 26); c.fillRect(left + nw - 15, y - 26, 3, 26); round(c, left, y - 50, nw, 26, 6); c.fillStyle = project.color; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke(); write(c, project.name, left + nw / 2, y - 36.5, f, '#fff', 'center');
+      const list = tally(project); const wide = list.length ? list.reduce((sum, [, n]) => sum + widthOf(String(n), font(12, 700)) + 25, 12) : 88; const mill = P(...millAt, 30); const high2 = left + wide > mill[0] - 26 * k ? Math.min(y - 77, mill[1] - 24 * k - 25) : y - 77; const room = Math.min(wide, w - left - 4); round(c, left, high2, room, 23, 7); c.fillStyle = pal.plate; c.fill(); counts(c, project, left + room - 9, high2 + 12, left + 4);
+    },
+    draw(c, t, still, hot) {
+      { const [x, y] = P(millAt[0], millAt[1] + 9, 27); c.save(); c.translate(x, y); c.rotate(still ? 0.4 : t * 0.9); c.fillStyle = '#fffaf0'; c.strokeStyle = '#a98d6f'; c.lineWidth = 1.2; for (let i = 0; i < 4; i += 1) { c.rotate(TAU / 4); c.beginPath(); c.rect(0, -22 * k, 6 * k, 17 * k); c.fill(); c.stroke(); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -22 * k); c.stroke(); } c.restore(); dot(c, x, y, 2.4, '#a98d6f'); }
+      if (!still) homes.forEach((o, i) => { if (!project.asleep || i === 1) cloudy(c, ...P(o.x + 8, o.y, o.z + 14), t + i * 0.7, look.theme === 'dark' ? '#aab4c8' : '#ffffff', { n: 3, rise: 17, size: 2.2, every: 3, drift: 5 }); });
+      const things = [];
+      for (const train of line.trains) { const st = parkedAs(train.agent); const parked = train.mode === 'park'; const broken = parked && st === 'fail'; const off = hot && hot !== train.agent; train.now = train.units.map((unit) => line.place(train, unit));
+        train.units.forEach((unit, i) => { const at = train.now[i]; const [x, y] = P(at.x, at.y); things.push([y, () => { const color = unit.kind === 'engine' ? (parked && st === 'cancel' ? '#6d737a' : project.color) : ST[unit.st][3]; const { cv, size } = sprite(unit.kind, color, unit.st ?? '', at.a + (broken ? (i % 2 ? -0.3 : 0.3) : 0)); c.globalAlpha = off ? 0.25 : 1; c.drawImage(cv, x - size / 2 + (broken && !still ? wave(t, 0.13) * 0.6 : 0), y - size / 2 - 8 + (broken && i % 2 ? 3 : 0), size, size); c.globalAlpha = 1; if (unit.kind === 'engine' && !off && !still && train.mode !== 'park') { for (let n = 0; n < 4; n += 1) { const q = mod(t * 0.8 + n / 4, 1); const [sx, sy] = P(...line.at(train, 5 + q * 34), 22 + q * 17); c.globalAlpha = 0.65 * (1 - q); dot(c, sx, sy, (1.6 + q * 3.6) * k, look.theme === 'dark' ? '#cfd6e2' : '#ffffff'); } c.globalAlpha = 1; } }]); });
+        if (parked && !running(train.agent)) { const at = train.now.at(-1); const [x, y] = P(at.x - spurSide(train) * 21, at.y + 4); things.push([y, () => { c.globalAlpha = off ? 0.25 : 1; small(c, st, x, y, t, still, 0.8 * Math.max(0.72, k)); c.globalAlpha = 1; }]); }
+        if (parked && URGENT.includes(st) && !off) { const at = train.now[0]; const [x, y] = P(at.x, at.y); things.push([y - 40, () => halo(c, x, y, st, t, still, 15, 0.56)]); }
+      }
+      things.sort((a, b) => a[0] - b[0]).forEach(([, go]) => go());
+      for (const train of line.trains) { const { spur, agent } = train; const st = parkedAs(agent); const need = urgent(agent); const off = hot && hot !== agent; c.globalAlpha = off ? 0.3 : 1;
+        if (train.mode !== 'run') { // 자기 선로에 있는 기차는 선로 안쪽 끝에 두 줄로 적는다
+          const [x, y] = spur.label; const right = spur.s < 0; const say = running(agent) ? train.mode === 'in' ? '들어오는 중' : '곧 출발' : ST[st][0] === '한도 충전 기다림' ? '충전 기다림' : ST[st][0]; const color = need ? (need === 'ask' ? '#2b1f00' : '#ffffff') : pal.ink; const wide = Math.max(widthOf(agent.name, NAMEF) + 2, widthOf(say, font(11, 600)) + 14) + 10; const l = right ? x - wide : x;
+          round(c, l, y - 13.5, wide, 27, 5); c.fillStyle = need ? ST[need][3] : `${pal.plate}e6`; c.fill(); write(c, agent.name, l + 6, y - 5.8, NAMEF, color); drawIcon(c, running(agent) ? 'work' : st, l + 10, y + 6.5, 9, need ? color : ink(running(agent) ? 'work' : st)); write(c, say, l + 18, y + 7, font(11, 600), need ? color : ink(running(agent) ? 'work' : st)); if (st === 'fail') cloudy(c, ...P(train.now[0].x, train.now[0].y, 18), still ? 0.8 : t, '#5a5f68', { rise: 24 });
+        } else { const [x2, y] = P(train.now[0].x, train.now[0].y, 0); const wide = widthOf(agent.name, NAMEF) + 10; const x = clamp(x2, wide / 2 + 2, w - wide / 2 - 2); const low = clamp((train.now[0].y - sizeY + 34) / 30); const top = lerp(y - 25 * up - 17, y + 9 * k, low * low * (3 - 2 * low)); /* 앞쪽 레일에서는 안쪽 이름을 가리지 않게 아래에 단다 */ round(c, x - wide / 2, top, wide, 16, 5); c.fillStyle = need ? ST[need][3] : project.color; c.fill(); c.strokeStyle = '#ffffffd0'; c.lineWidth = 1; c.stroke(); write(c, agent.name, x, top + 8.8, NAMEF, need === 'ask' ? '#2b1f00' : '#fff', 'center'); }
+        c.globalAlpha = 1; if (hot === agent) spot(c, train, P); }
+    } };
+}
+
+const SCENES = [
+  { id: 'rings', name: '프로젝트별 순환선', make: ringScene, feel: '프로젝트마다 고리 하나를 돌고, 고리 안의 안내판에 모두의 일이 글로 남습니다. 누가 무엇을 하는지 읽기가 가장 쉽습니다.', fit: '홈처럼 늘 켜 두는 자리와 오른쪽 패널에 두루 어울립니다.' },
+  { id: 'city', name: '도시 노선도', make: cityScene, feel: '색이 다른 노선들이 가운데 중앙역에서 만나는 한 장의 지도입니다. 전체가 하나로 움직이는 느낌이 가장 큽니다.', fit: '넓은 홈 화면에 어울립니다. 좁으면 중앙역이 왼쪽으로 가고 지도가 길어집니다.' },
+  { id: 'village', name: '미니어처 기차 마을', rec: true, make: villageScene, list: true, feel: '프로젝트마다 색이 다른 입체 마을이 있고 연기를 뿜는 기차가 돕니다. 보는 맛이 가장 큽니다.', fit: '넓은 홈 화면에 어울립니다. 하는 일의 글은 옆 목록(좁으면 아래)에서 읽거나 기차를 가리켜 봅니다.' },
+];
+
+// ── 화면 ──
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const look = { tab: 'rings', size: 'wide', theme: 'dark', still: calm.matches, paused: false, speed: 1, pick: null, who: 'all', projects: 4, agents: null };
+let projects = []; let scene = null; let clock = 0; let nextTurn = 2.5; let dpr = 1; let hot = null; let hotUntil = 0; let dirty = true;
+const esc = (text) => text.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+const color = (st) => `style="--c:${ink(st)};color:${ink(st)}"`;
+
+function build() {
+  const kind = SCENES.find((one) => one.id === look.tab); const narrow = look.size !== 'wide'; pal = PAL[look.theme]; dpr = Math.min(2, devicePixelRatio || 1); sprites.clear();
+  const frame = $('frame'); frame.className = `frame${narrow ? ' narrow' : ''}`;
+  frame.innerHTML = `${narrow ? '<div class="fake" aria-hidden="true"><i class="me"></i><i style="width:62%"></i><i style="width:74%"></i><i style="width:48%"></i><i class="me"></i><i style="width:68%"></i><i style="width:55%"></i></div>' : ''}<div class="view" ${narrow ? `style="width:${look.size}px"` : ''}><div class="show"><div class="stage" role="img" aria-label="${kind.name} 시안"></div>${kind.list ? '<div class="list"></div>' : ''}</div></div>`;
+  const stage = frame.querySelector('.stage'); const W = Math.floor(stage.getBoundingClientRect().width); scene = { ...kind.make(projects, W), kind, stage, W }; stage.style.height = `${scene.h}px`;
+  for (const cell of scene.cells) {
+    cell.el = document.createElement('div'); cell.el.className = 'cell'; Object.assign(cell.el.style, { left: `${cell.x}px`, top: `${cell.y}px`, width: `${cell.w}px`, height: `${cell.h}px` });
+    [cell.under, cell.words, cell.top] = [0, 1, 2].map(() => { const cv = document.createElement('canvas'); cv.width = Math.ceil(cell.w * dpr); cv.height = Math.ceil(cell.h * dpr); cv.style.width = `${cell.w}px`; cv.style.height = `${cell.h}px`; const c = cv.getContext('2d'); c.scale(dpr, dpr); cell.el.append(cv); return c; });
+    stage.append(cell.el); cell.back(cell.under); cell.text(cell.words);
+  }
+  projects.forEach(fillList); needs(); dirty = true; about(kind);
+}
+const about = (kind) => { $('about').innerHTML = `<b>${kind.name}</b>${kind.rec ? '<span class="rec">오너의 추천</span>' : ' · '}${kind.feel} ${kind.fit}`; };
+const linesOf = (one) => byNeed(one).map((item) => `<div class="t" ${color(item.st)}>${icon(item.st)}<b>${ST[item.st][0]}</b><span style="color:var(--sub)">${esc(item.line)}</span></div>`).join('');
+function fillList(project) {
+  const box = scene.stage.parentNode.querySelector('.list'); if (!box) return;
+  let part = box.querySelector(`[data-p="${project.id}"]`); if (!part) { part = document.createElement('section'); part.dataset.p = project.id; box.append(part); }
+  const work = project.agents.filter((one) => !one.checker && running(one)).length; const sorted = [...project.agents].sort((a, b) => (urgent(b) ? 1 : 0) - (urgent(a) ? 1 : 0) || (b.tasks.length ? 1 : 0) - (a.tasks.length ? 1 : 0));
+  part.innerHTML = `<h2 style="--p:${project.color}"><i></i>${project.name}<span>${work ? `${work}명 일하는 중` : project.asleep ? '모두 쉬는 중' : ''}</span></h2>${sorted.map((one) => `<button type="button" data-a="${one.id}">${one.name}${one.tasks.length ? linesOf(one) : ' <span class="rest">쉬는 중</span>'}</button>`).join('')}`;
+}
+function changed(project) {
+  const cell = scene.cells.find((one) => one.project === project); for (const train of cell.line.trains) cell.line.dress(train); if (look.still) cell.line.settle();
+  cell.words.clearRect(0, 0, cell.w, cell.h); cell.text(cell.words); fillList(project); needs(); dirty = true;
+}
+function needs() { // 답을 기다리거나 실패한 기차. 누르면 그 기차로 간다
+  const list = projects.flatMap((project) => project.agents.filter(urgent)).sort((a, b) => URGENT.indexOf(urgent(a)) - URGENT.indexOf(urgent(b))); const most = look.size === 'wide' ? 6 : 5;
+  $('need').innerHTML = list.length ? `<b>내가 볼 기차 ${list.length}</b>${list.slice(0, most).map((one) => { const st = urgent(one); return `<button type="button" data-a="${one.id}" ${color(st)}>${icon(st)}<span style="color:var(--ink)">${one.project.name} · ${one.name}</span></button>`; }).join('')}${list.length > most ? `<span class="more">외 ${list.length - most}대</span>` : ''}` : '<span class="more">지금 내가 볼 기차가 없습니다</span>';
+}
+const agentOf = (id) => projects.flatMap((project) => project.agents).find((one) => one.id === id);
+const cellOf = (one) => scene.cells.find((cell) => cell.project === one.project);
+const shown = (cell) => { const box = cell.el.getBoundingClientRect(); return box.bottom > -40 && box.top < innerHeight + 40; };
+function draw() { for (const cell of scene.cells) { if (!shown(cell)) continue; cell.top.clearRect(0, 0, cell.w, cell.h); cell.draw(cell.top, look.still ? 1.2 : clock, look.still, hot); } dirty = false; }
+function hold(one, ms = 0) { hot = one; hotUntil = ms ? performance.now() + ms : 0; dirty = true; }
+// 가리킨 자리의 담당. 기차가 먼저고, 없으면 안내판
+function under(event) {
+  for (const cell of scene.cells) { if (cell.filler) continue; const box = cell.el.getBoundingClientRect(); const [x, y] = [event.clientX - box.left, event.clientY - box.top]; if (x < 0 || y < 0 || x > cell.w || y > cell.h) continue;
+    const map = cell.map ?? ((a, b) => [a, b]); let best = null; let far = 17; for (const train of cell.line.trains) for (const unit of train.now ?? []) { const [a, b] = map(unit.x, unit.y); const d = Math.hypot(a - x, b - (cell.map ? 9 : 0) - y); if (d < far) { far = d; best = train.agent; } }
+    return best ?? cell.zones.find((zone) => x >= zone.x && x <= zone.x + zone.w && y >= zone.y && y <= zone.y + zone.h)?.agent ?? null; }
+  return null;
+}
+function tip(one, event) {
+  const box = $('tip'); box.hidden = !one; if (!one) return;
+  box.innerHTML = `<b>${one.name}</b> <span class="p">${one.project.name}</span>${one.tasks.length ? byNeed(one).map((item) => `<div class="t" ${color(item.st)}>${icon(item.st)} <b>${ST[item.st][0]}</b> <span class="p">${item.goal}</span><div style="color:var(--ink)">${esc(item.line)}</div></div>`).join('') : `<div class="p">${one.checker ? '검증할 것이 생기면 달립니다' : '맡은 일이 없어 쉬고 있습니다'}</div>`}`;
+  const { width, height } = box.getBoundingClientRect(); box.style.left = `${clamp(event.clientX + 14, 6, innerWidth - width - 6)}px`; box.style.top = `${event.clientY + 18 + height > innerHeight ? event.clientY - height - 12 : event.clientY + 18}px`;
+}
+$('frame').addEventListener('pointermove', (event) => { const row = event.target.closest('[data-a]'); const one = row ? agentOf(row.dataset.a) : event.target.closest('.stage') ? under(event) : null; if (one !== hot) hold(one); tip(row ? null : one, event); });
+$('frame').addEventListener('pointerleave', () => { hold(null); tip(null); });
+document.addEventListener('click', (event) => { const row = event.target.closest('[data-a]'); if (!row) return; const one = agentOf(row.dataset.a); const cell = cellOf(one); const zone = cell.zones.find((item) => item.agent === one); const y = cell.el.getBoundingClientRect().top + zone.y; if (y < 60 || y > innerHeight - 90) scrollBy({ top: y - innerHeight / 2, behavior: look.still ? 'auto' : 'smooth' }); hold(one, 4000); });
+
+const marks = [];
+function choices(id, items, now, choose) {
+  const nodes = items.map(([value, html, title]) => { const node = document.createElement('button'); node.type = 'button'; node.innerHTML = html; if (title) node.title = title; node.onclick = () => { choose(value); refresh(); }; $(id).append(node); return [value, node]; });
+  marks.push(() => nodes.forEach(([value, node]) => node.setAttribute('aria-pressed', String(now() === value))));
+}
+function refresh() {
+  document.documentElement.dataset.theme = look.theme; $('whos').hidden = !look.pick; $('pause').textContent = look.paused ? '▶ 움직이기' : '❚❚ 멈춤'; $('pause').setAttribute('aria-pressed', String(look.paused));
+  $('projects').value = look.projects; $('projectsOut').textContent = `${look.projects}개`; $('agents').value = look.agents ?? 12; $('agentsOut').textContent = look.agents ? `${look.agents}명` : '제각각'; marks.forEach((mark) => mark()); dirty = true;
+}
+const restart = () => { projects = world(); hot = null; build(); };
+choices('tabs', SCENES.map((one) => [one.id, one.name]), () => look.tab, (v) => { look.tab = v; build(); });
+choices('sizes', [['wide', '넓게'], ['400', '오른쪽 패널', '오른쪽 패널의 처음 폭(400)'], ['300', '가장 좁게', '오른쪽 패널을 가장 좁혔을 때(300)']], () => look.size, (v) => { look.size = v; build(); });
+choices('looks', [['dark', '어두운 바탕'], ['light', '밝은 바탕']], () => look.theme, (v) => { look.theme = v; document.documentElement.dataset.theme = v; build(); });
+choices('looks', [[true, '움직임 줄이기', '컴퓨터의 움직임 줄이기 설정을 켰을 때의 모습']], () => look.still, () => { look.still = !look.still; if (look.still) for (const cell of scene.cells) cell.line?.settle(); });
+choices('states', [[null, '저절로 바뀜'], ...Object.keys(ST).map((st) => [st, icon(st) + ST[st][0]])], () => look.pick, (v) => { look.pick = v; restart(); });
+choices('whos', [['all', '모두'], ['one', '프로젝트마다 한 대']], () => look.who, (v) => { look.who = v; restart(); });
+choices('speeds', [[0.5, '느리게'], [1, '보통'], [2, '빠르게']], () => look.speed, (v) => { look.speed = v; });
+$('projects').oninput = (event) => { look.projects = Number(event.target.value); restart(); refresh(); };
+$('agents').oninput = (event) => { look.agents = Number(event.target.value); restart(); refresh(); };
+$('sample').onclick = () => { Object.assign(look, { projects: 4, agents: null, pick: null }); restart(); refresh(); };
+$('pause').onclick = () => { look.paused = !look.paused; refresh(); };
+calm.addEventListener('change', () => { look.still = calm.matches; restart(); refresh(); });
+let wasW = innerWidth; let later = 0; addEventListener('resize', () => { dirty = true; if (innerWidth === wasW) return; wasW = innerWidth; clearTimeout(later); later = setTimeout(build, 150); });
+addEventListener('scroll', () => { dirty = true; }, { passive: true });
+
+function run(dt) { // 달리기를 dt 초 나아가게 한다
+  clock += dt; for (const cell of scene.cells) if (cell.line && !look.still) cell.line.step(dt);
+  if (!look.pick && clock > nextTurn) { nextTurn = clock + 9 / (projects.filter((one) => !one.asleep).length * 1.5 + 2); advance(); }
+}
+restart(); refresh();
+let before = performance.now();
+requestAnimationFrame(function tick(now) {
+  const dt = Math.min(0.05, (now - before) / 1000) * look.speed; before = now;
+  if (hotUntil && now > hotUntil) hold(null);
+  if (!look.paused) run(dt);
+  if (dirty || (!look.paused && !look.still)) draw();
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>

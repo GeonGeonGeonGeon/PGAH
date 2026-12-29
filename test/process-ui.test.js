@@ -7,7 +7,7 @@ import { makeLab, until } from './lab.js';
 import { OWNER } from './scripts.js';
 
 test('첫 화면이 열쇠를 쿠키로 주고, 바뀐 것을 바로 알린다', { timeout: 60_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4519, script: `${OWNER}
+  const lab = await makeLab(t, { script: `${OWNER}
 export async function lead(api) { await api.tool('report', done('끝')); }` });
   const page = await fetch(lab.url);
   assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
@@ -35,7 +35,7 @@ export async function lead(api) { await api.tool('report', done('끝')); }` });
 });
 
 test('붙인 파일은 AI 가 셸로 읽을 수 있고, 허브의 다른 폴더는 여전히 막힌다', { timeout: 60_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4520, files: { 'src/a.txt': '' }, script: `${OWNER}
+  const lab = await makeLab(t, { files: { 'src/a.txt': '' }, script: `${OWNER}
 import fs from 'node:fs';
 export async function lead(api) {
   const file = /메모\\.txt: (\\S.*)$/m.exec(api.prompt)[1];

@@ -1,20 +1,43 @@
 // 화면이 부르는 주소. 규칙은 모두 core 에 있고 여기서는 잇기만 한다.
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import * as control from '../core/control.js';
+import { addProject, removeProject, restoreProject, setProject } from '../core/projects.js';
 import { decide } from '../core/approvals.js';
 import { answerFromUser } from '../core/questions.js';
 import { confirmCheck } from '../core/evidence.js';
 import { applyUndo, previewUndo, revertUndo } from '../core/undo.js';
+import { landedUndo } from '../core/landed.js';
+import { copiesView, removeCopy, setCopies } from '../core/workcopies.js';
 import { addTool, setTool } from '../core/tools.js';
 import { rolesReady, setRoles } from '../core/models.js';
 import { saveSettings } from '../core/settings.js';
 import { changesView, fileDiff } from '../core/diff.js';
-import { assignmentDetail, issueView, listIssues, logView, stateView } from '../core/view.js';
-import { decideMemories, profileView } from '../core/memory.js';
+import { SHOWN, assignmentDetail, issueView, listIssues, logView, stateView } from '../core/view.js';
+import { trainsView } from '../core/trains.js';
+import { decideMemories,profileView } from '../core/memory.js';
 import { decideTidy } from '../core/tidy.js';
 import { cleanUp, cleanupView } from '../core/cleanup.js';
+import { usageView } from '../core/usage.js';
 import { listFolders, readMarkdown } from '../files/browse.js';
 import { HttpError } from './http.js';
+
+const SENDS_MS = 30 * 24 * 60 * 60_000; // 다시 보낸 것을 알아보는 동안
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+// 응답이 끊겨 같은 sendId 로 다시 보낸 것은 처리하지 않고 처음의 답을 준다. 처리와 기록을 한 트랜잭션에 묶어, 거부됐거나 도중에 꺼지면 둘 다 남지 않는다
+function once(hub, place, sendId, handle) {
+  if (sendId === undefined || sendId === null) return handle();
+  if (typeof sendId !== 'string' || !UUID.test(sendId)) throw new HttpError(400, 'sendId 는 UUID 여야 합니다');
+  return hub.store.tx(() => {
+    const sent = hub.store.one('SELECT answer_json FROM sends WHERE place = ? AND send_id = ?', place, sendId);
+    if (sent) return sent.answer;
+    const answer = handle();
+    hub.store.run('DELETE FROM sends WHERE created_at < ?', hub.now() - SENDS_MS);
+    hub.store.insert('sends', { place, send_id: sendId, answer, created_at: hub.now() });
+    return answer;
+  });
+}
 
 export function uiRoutes(hub, system) {
   const get = (pattern, handle) => ({ method: 'GET', pattern, handle });
@@ -23,32 +46,45 @@ export function uiRoutes(hub, system) {
     if (!hub.store.get(table, Number(params[0]))) throw new HttpError(404, '없는 번호입니다');
     return Number(params[0]);
   };
-  const [project, agent, issue, assignment] = ['projects', 'agents', 'issues', 'assignments'].map(known);
+  const [anyProject, agent, anyIssue, assignment] = ['projects', 'agents', 'issues', 'assignments'].map(known);
+  const project = (params) => { const id = anyProject(params); if (hub.store.get('projects', id).removed_at) throw new HttpError(404, '제거한 프로젝트입니다'); return id; };
+  const issue = (params) => {
+    const id = anyIssue(params);
+    if (!hub.store.one(`SELECT id FROM issues WHERE id = ? AND ${SHOWN}`, id)) throw new HttpError(404, '제거한 프로젝트의 문제입니다. 프로젝트를 다시 추가하면 열 수 있습니다');
+    return id;
+  };
   const done = (value) => value ?? { ok: true };
   const number = (query, name) => Number(query.get(name)) || 0;
 
   return [
-    get(/^\/api\/state$/, () => ({ ...stateView(hub), logins: system?.logins ?? null, version: system?.version ?? null, update: system?.updater?.view() ?? null })),
-    get(/^\/api\/roles$/, () => ({ ready: rolesReady(hub), roles: hub.store.setting('roles'), models: hub.models.list })),
+    get(/^\/api\/state$/, () => ({ ...stateView(hub), logins: system?.logins ?? null, version: system?.version ?? null, update: system?.updater?.view() ?? null, restartNeeded: system?.stale?.view() ?? null })),
+    get(/^\/api\/trains$/, () => trainsView(hub)),
+    get(/^\/api\/roles$/,() => ({ ready: rolesReady(hub), roles: hub.store.setting('roles'), models: hub.models.shown() })),
     post(/^\/api\/roles$/, ({ body }) => { const roles = setRoles(hub, body); hub.touch(null); return roles; }),
     post(/^\/api\/settings$/, ({ body }) => done(saveSettings(hub, body))),
 
-    post(/^\/api\/projects$/, ({ body }) => { const id = control.addProject(hub, body); hub.touch(null); return { id }; }),
-    post(/^\/api\/projects\/(\d+)$/, ({ params, body }) => done(control.setProject(hub, project(params), body))),
+    post(/^\/api\/projects$/, ({ body }) => addProject(hub, body)),
+    post(/^\/api\/projects\/(\d+)$/, ({ params, body }) => done(setProject(hub, project(params), body))),
+    post(/^\/api\/projects\/(\d+)\/remove$/, ({ params, body }) => removeProject(hub, project(params), { stop: body.stop === true })),
+    post(/^\/api\/projects\/(\d+)\/restore$/, ({ params, body }) => restoreProject(hub, anyProject(params), { consent: body.consent === true })),
+    get(/^\/api\/projects\/(\d+)\/copies$/, ({ params }) => copiesView(hub, project(params))),
+    post(/^\/api\/projects\/(\d+)\/copies$/, ({ params, body }) => setCopies(hub, project(params), body)),
+    post(/^\/api\/projects\/(\d+)\/copies\/remove$/, ({ params, body }) => removeCopy(hub, project(params), body.name)),
     post(/^\/api\/projects\/(\d+)\/agents$/, ({ params, body }) => ({ id: control.addAgent(hub, project(params), body) })),
     post(/^\/api\/agents\/(\d+)\/model$/, ({ params, body }) => done(control.setAgentModel(hub, agent(params), body.model))),
-    get(/^\/api\/profiles$/, () => hub.store.all('SELECT * FROM agents ORDER BY project_id, id').map((item) => profileView(hub, item))),
+    get(/^\/api\/profiles$/, () => hub.store.all(`SELECT * FROM agents WHERE ${SHOWN} ORDER BY project_id, id`).map((item) => profileView(hub, item))),
     post(/^\/api\/issues\/(\d+)\/memories$/, ({ params, body }) => decideMemories(hub, issue(params), body)),
     post(/^\/api\/tidies\/(\d+)$/, ({ params, body }) => done(decideTidy(hub, known('tidies')(params), body.approve === true))),
     get(/^\/api\/cleanup$/, () => cleanupView(hub)),
     post(/^\/api\/cleanup$/, ({ body }) => cleanUp(hub, body.issues)),
+    get(/^\/api\/usage$/, ({ query }) => usageView(hub, query.get('unit'))),
     get(/^\/api\/folders$/, ({ query }) => listFolders(query.get('path'))),
     get(/^\/api\/md$/, ({ query }) => readMarkdown(hub, { projectId: number(query, 'project'), file: query.get('path') })),
 
     get(/^\/api\/issues$/, ({ query }) => listIssues(hub, { projectId: number(query, 'project') || null, search: query.get('q'), offset: number(query, 'offset') })),
-    post(/^\/api\/issues$/, ({ body }) => ({ id: control.createIssue(hub, body) })),
+    post(/^\/api\/issues$/, ({ body }) => once(hub, 'issues', body.sendId, () => ({ id: control.createIssue(hub, body) }))),
     get(/^\/api\/issues\/(\d+)$/, ({ params }) => issueView(hub, issue(params))),
-    post(/^\/api\/issues\/(\d+)\/messages$/, ({ params, body }) => control.sendMessage(hub, issue(params), body)),
+    post(/^\/api\/issues\/(\d+)\/messages$/, ({ params, body }) => { const id = issue(params); return once(hub, `issues/${id}/messages`, body.sendId, () => control.sendMessage(hub, id, body)); }),
     post(/^\/api\/issues\/(\d+)\/answers$/, ({ params, body }) => ({ count: answerFromUser(hub, issue(params), body.answers) })),
     post(/^\/api\/issues\/(\d+)\/models$/, ({ params, body }) => done(control.setIssueModels(hub, issue(params), body.models))),
     post(/^\/api\/issues\/(\d+)\/hold$/, ({ params, body }) => done(control.hold(hub, issue(params), body.held === true))),
@@ -68,8 +104,8 @@ export function uiRoutes(hub, system) {
     post(/^\/api\/approvals\/(\d+)$/, ({ params, body }) => { decide(hub, known('approvals')(params), { ...body, approve: body.approve === true }); return { ok: true }; }),
     post(/^\/api\/reports\/(\d+)\/confirm$/, ({ params, body }) => done(hub.store.tx(() => confirmCheck(hub, known('reports')(params), body.checkId)))),
 
-    post(/^\/api\/undo\/preview$/, ({ body }) => previewUndo(hub, body)),
-    post(/^\/api\/undo$/, ({ body }) => applyUndo(hub, body)),
+    post(/^\/api\/undo\/preview$/, async ({ body }) => previewUndo(hub, body, await landedUndo(hub, body))),
+    post(/^\/api\/undo$/, async ({ body }) => applyUndo(hub, body, await landedUndo(hub, body))),
     post(/^\/api\/undo\/(\d+)\/revert$/, ({ params }) => done(revertUndo(hub, known('undos')(params)))),
 
     { ...post(/^\/api\/uploads$/, async ({ request, query }) => {
@@ -85,7 +121,8 @@ export function uiRoutes(hub, system) {
         'content-type': info.mime ?? 'application/octet-stream', 'content-length': info.size, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=3600',
         'content-disposition': `${info.mime ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       });
-      fs.createReadStream(info.path).pipe(response);
+      // 받다가 창을 닫아도 파일을 놓는다. 쥐고 있으면 윈도우에서는 정리할 때 지울 수 없다
+      pipeline(fs.createReadStream(info.path), response, () => {});
     }),
 
     post(/^\/api\/tools$/, ({ body }) => { const id = addTool(hub, body); hub.touch(null); return { id }; }),

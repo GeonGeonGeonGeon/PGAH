@@ -1,5 +1,6 @@
 // 기억 정리(8장). 기억이 3번 더해질 때마다 겹치거나 낡은 것을 줄인 안을 보조 AI 에게 만들게 하고, 사용자가 승인하면 파일에 옮긴다.
 import { RuleError } from './states.js';
+import { block, limitFor, waitMs } from './limits.js';
 import { applyTidy, checkText, profileOf, staleWhy } from './memory.js';
 import { RULES_LIMIT } from '../files/profiles.js';
 
@@ -46,7 +47,7 @@ export function compareTidy(before, text) {
 // 저장한 문제가 3개 모였거나 규칙이 한 번에 넣을 양을 넘으면 정리안을 만든다. 실패한 것은 세지 않아 다음에 저장할 때 다시 한다
 export function maybeTidy(hub, agentId, issueId) {
   const last = hub.store.one("SELECT * FROM tidies WHERE agent_id = ? AND status <> 'failed' ORDER BY id DESC LIMIT 1", agentId);
-  if (last && ['running', 'pending'].includes(last.status)) return;
+  if (last && ['running', 'waiting', 'pending'].includes(last.status)) return;
   const { n } = hub.store.one("SELECT count(DISTINCT issue_id) AS n FROM memories WHERE agent_id = ? AND status = 'saved' AND decided_at > ?", agentId, last?.created_at ?? 0);
   const profile = profileOf(hub, hub.store.get('agents', agentId));
   if (n < EVERY && !(n && profile.rule.reduce((size, item) => size + item.text.length, 0) > RULES_LIMIT)) return;
@@ -56,7 +57,9 @@ export function maybeTidy(hub, agentId, issueId) {
 
 export async function runTidy(hub, id) {
   const tidy = hub.store.get('tidies', id);
-  const finish = (patch) => hub.store.tx(() => { hub.store.update('tidies', id, patch); hub.touch(tidy.issue_id); });
+  const live = () => hub.store.get('tidies', id).status === 'running';
+  // 도는 사이에 거뒀으면(withdrawTidies) 쓴 금액만 남긴다
+  const finish = (patch) => hub.store.tx(() => { hub.store.update('tidies', id, live() ? patch : { cost: patch.cost }); hub.touch(tidy.issue_id); });
   const agent = hub.store.get('agents', tidy.agent_id);
   const profile = profileOf(hub, agent);
   const choice = agent.model ?? hub.store.setting('roles')?.lead;
@@ -72,13 +75,53 @@ export async function runTidy(hub, id) {
       const isSame = !body.removed.length && !body.added.length;
       finish({ status: isSame ? 'same' : 'pending', body: { ...body, before: count, after: count - body.removed.length + body.added.length }, cost });
       return;
-    } catch (error) { problem = error.message; if (!(error instanceof RuleError)) break; }
+    } catch (error) {
+      if (!live()) return;
+      problem = error.message;
+      if (error.wait && waitTidy(hub, tidy, model, error)) return;
+      if (!(error instanceof RuleError)) break;
+    }
   }
   finish({ status: 'failed', error: problem });
 }
 
+const MAX_WAITS = 8;
+// 한도나 인터넷 때문에 멈췄으면 기다렸다가 다시 한다. 기다리는 동안 body 에는 몇 번째인지와 다음에 할 시각을 적는다.
+// 서비스 오류만 끝없이 되풀이되면 그만둔다. 다음에 기억을 저장할 때 다시 만든다
+function waitTidy(hub, { id, body }, model, { message, wait }) {
+  const tries = body?.tries ?? 0;
+  if (wait.kind === 'service' && tries >= MAX_WAITS) return false;
+  hub.store.tx(() => {
+    // 한도와 로그인은 다른 배정도 막힌 것이다. 인터넷과 서비스는 배정이 스스로 겪어 보게 둔다.
+    // 서버가 꺼진 동안 이미 충전된 한도로는 막지 않는다. 시각을 모르는 한도로 적혀 멀쩡한 새 일까지 기다리게 된다
+    const charged = wait.resetsAt && wait.resetsAt <= hub.now();
+    if (['limit', 'login'].includes(wait.kind) && !charged) block(hub, model, wait);
+    hub.store.update('tidies', id, { status: 'waiting', error: message, body: { tries: tries + 1, at: hub.now() + waitMs(hub, wait.kind, tries) } });
+  });
+  return true;
+}
+
+// 환경이 돌아왔으면 기다리던 정리를 다시 한다. 부른 쪽의 트랜잭션 안에서 돈다
+export function retryTidies(hub) {
+  for (const { id, agent_id: agentId, body } of hub.store.all("SELECT * FROM tidies WHERE status = 'waiting'")) {
+    const agent = hub.store.get('agents', agentId);
+    const model = hub.models.find((agent.model ?? hub.store.setting('roles')?.lead)?.id);
+    if (hub.now() < body.at || (model && limitFor(hub, model.provider, model.model))) continue;
+    hub.store.update('tidies', id, { status: 'running' });
+    hub.store.after(() => runTidy(hub, id));
+  }
+}
+
 // 서버가 꺼진 사이에 끝났거나 아직 도는 호출을 잇는다
 export function resumeTidies(hub) { for (const { id } of hub.store.all("SELECT id FROM tidies WHERE status = 'running'")) runTidy(hub, id); }
+
+// 담당끼리 기억을 옮겼으면 앞의 목록으로 만든 안은 거둔다. 뒤늦게 반영하면 옮긴 기억이 되살아나거나 겹친다. 실패로 적어 다음에 저장할 때 새로 만든다.
+// 기다리는(waiting) 것은 다시 할 때 목록을 새로 읽으므로 둔다. 승인을 기다리던 것의 수를 돌려준다
+export function withdrawTidies(hub, agentIds) {
+  const open = agentIds.flatMap((id) => hub.store.all("SELECT * FROM tidies WHERE agent_id = ? AND status IN ('running', 'pending')", id));
+  for (const { id, issue_id: issueId } of open) { hub.store.update('tidies', id, { status: 'failed', error: '담당끼리 기억을 옮겨 목록이 달라짐', decided_at: hub.now() }); hub.touch(issueId); }
+  return open.filter((tidy) => tidy.status === 'pending').length;
+}
 
 export function decideTidy(hub, id, approve) {
   return hub.store.tx(() => {

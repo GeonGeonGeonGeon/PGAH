@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test \"test/*.test.js\"",
-    "build": "vite build web"
+    "build": "node scripts/prepare.js --page"
   },
   "devDependencies": {
     "@astryxdesign/core": "0.7.36",

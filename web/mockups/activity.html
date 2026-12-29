@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>진행 중인 작업 그림 시안 4가지</title>
+<!-- 고르기 위한 시안이다. 제품 화면과 이어져 있지 않고, 나오는 이야기와 파일 이름은 모두 지어낸 것이다. -->
+<style>
+:root {
+  color-scheme: dark;
+  --page: #1b1b1b; --card: #262626; --ink: #fff; --sub: #b9b9b9; --line: #ffffff1f; --line2: #525252; --press: #363636;
+  --blue: #7fb0ff; --amber: #ffce2f; --green: #79cc60; --red: #ff8270; --purple: #cda0ff; --orange: #ffab66; --gray: #b9b9b9;
+  --glow: 1; --beam: .5;
+  --of-wall: #2c3047; --of-wall2: #242840; --of-floor: #3d322f; --of-floor2: #463a35; --of-trim: #4a4f70; --of-sky1: #121a3d; --of-sky2: #3b3f78; --of-city: #1c2450; --of-desk: #a8764d; --of-desk2: #7d5436; --of-rug: #4a3e62; --of-frame: #59608a; --of-leaf: #4f9c6b;
+  --fa-wall: #242a33; --fa-wall2: #2d3540; --fa-metal: #64748a; --fa-metal2: #46536a; --fa-metal3: #8b9cb4; --fa-belt: #15181d; --fa-roll: #77869c; --fa-window: #10151c; --fa-gear: #323b48;
+  --ki-tile: #2f3f41; --ki-tile2: #374a4c; --ki-top: #cfd6da; --ki-front: #6b3f3b; --ki-front2: #57322f; --ki-floor: #2c2a30; --ki-table: #e9e2d2; --ki-table2: #c9bfa9; --ki-rail: #8f9ca3; --ki-steel: #93a2aa; --ki-steel2: #6c7a83;
+  --tr-land: #22382f; --tr-land2: #294337; --tr-land3: #1d3029; --tr-water: #1f4763; --tr-water2: #3c759a; --tr-tree: #2f6a4b; --tr-tree2: #3d8159; --tr-bed: #121917; --tr-tie: #6d5f50; --tr-plat: #4b5560; --tr-house: #6b5a63; --tr-roof: #a4584d; --tr-lit: #ffdf80;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --page: #f1f1f1; --card: #fff; --ink: #111; --sub: #474747; --line: #0000001c; --line2: #c4c4c4; --press: #e2e2e2;
+  --blue: #0060c0; --amber: #8a5a00; --green: #17720a; --red: #bd2430; --purple: #7434c4; --orange: #a84a00; --gray: #555;
+  --glow: 0; --beam: 0;
+  --of-wall: #f6e7d3; --of-wall2: #ecd7bd; --of-floor: #d9b48c; --of-floor2: #e2c09b; --of-trim: #fff8ec; --of-sky1: #8fd0f5; --of-sky2: #dff3fd; --of-city: #a9c6de; --of-desk: #c98f5d; --of-desk2: #a9713f; --of-rug: #c7b6e6; --of-frame: #fffaf0; --of-leaf: #55ab6f;
+  --fa-wall: #dfe6ee; --fa-wall2: #d0d9e4; --fa-metal: #8fa1b8; --fa-metal2: #6d7f97; --fa-metal3: #b9c7d8; --fa-belt: #39424f; --fa-roll: #a7b4c5; --fa-window: #eef6ff; --fa-gear: #c3cedb;
+  --ki-tile: #e3f0ec; --ki-tile2: #f2f9f6; --ki-top: #f7f9fa; --ki-front: #c56a5b; --ki-front2: #a95446; --ki-floor: #dccfc0; --ki-table: #fffdf6; --ki-table2: #e4d9c1; --ki-rail: #97a5ad; --ki-steel: #b4c1c8; --ki-steel2: #8898a1;
+  --tr-land: #cfe8bd; --tr-land2: #dcf0cc; --tr-land3: #bfddaa; --tr-water: #9fd6ef; --tr-water2: #dff5fd; --tr-tree: #6fb26a; --tr-tree2: #8bc97f; --tr-bed: #8f8a80; --tr-tie: #e9dfcf; --tr-plat: #f4f1ea; --tr-house: #fff3e2; --tr-roof: #e07a62; --tr-lit: #8fb8cf;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 'Pretendard', 'Segoe UI', 'Malgun Gothic', sans-serif; word-break: keep-all; }
+.wrap { max-width: 1560px; margin: 0 auto; padding: 14px 20px 26px; }
+h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.bar > .end { margin-left: auto; }
+.set { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.set > .lab { margin-right: 4px; color: var(--sub); font-size: 13px; }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line2); border-radius: 9px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--press); }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button[aria-pressed=true] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 22%, var(--card)); font-weight: 600; }
+button svg { width: 13px; height: 13px; margin-right: 6px; vertical-align: -1px; }
+.tabs button { padding: 7px 15px; }
+[hidden] { display: none !important; }
+#sizes[hidden] + #looks { margin-left: auto; }
+
+.stage { margin-top: 12px; display: grid; gap: 14px; justify-items: center; }
+.stage.four { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.shot { width: 100%; margin: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.shot svg.pic { display: block; width: 100%; height: auto; }
+.shot.wide { max-width: calc((100vh - 325px) * var(--ratio)); min-width: min(100%, 860px); }
+.shot figcaption { padding: 10px 16px 12px; border-top: 1px solid var(--line); }
+.shot figcaption b { font-size: 15px; }
+.shot figcaption p { margin: 2px 0 0; color: var(--sub); }
+.rec { margin-left: 8px; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--blue) 18%, var(--card)); color: var(--blue); font-size: 12px; }
+.panel { display: flex; width: 100%; max-width: 1200px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--page); }
+.fake { flex: 1; min-width: 0; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.fake i { display: block; height: 11px; border-radius: 6px; background: var(--line); }
+.fake .me { align-self: flex-end; width: 46%; height: 40px; border-radius: 12px 12px 3px 12px; }
+.fake .put { margin-top: auto; height: 74px; border-radius: 12px; }
+.panel .shot { flex: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; max-width: 100%; }
+
+.play { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.play .now { flex: 1; min-width: 260px; color: var(--sub); }
+.play .now b { color: var(--ink); }
+.steps { display: flex; flex: 100%; gap: 4px; }
+.steps button { position: relative; flex: 1 1 0; min-width: 0; padding: 6px 4px 9px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.steps button::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--p, 0) * 100%); background: var(--blue); }
+
+/* 그림 안의 이름표 */
+foreignObject { overflow: visible; }
+.tag { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 3px 5px 3px 7px; border-radius: 8px; background: var(--card); color: var(--ink); font: 12.5px/1.28 'Pretendard', 'Segoe UI', 'Malgun Gothic', sans-serif; border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent); }
+.tag .r { display: flex; align-items: center; justify-content: space-between; gap: 3px; white-space: nowrap; }
+.tag b { font-size: 14.5px; font-weight: 700; }
+.tag .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 5px; border-radius: 7px; background: color-mix(in srgb, var(--c) 17%, transparent); color: var(--c); font-weight: 600; font-size: 12px; }
+.tag .pill svg { width: 11px; height: 11px; flex: none; }
+.tag p { margin: 2px 0 0; color: var(--sub); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); font-size: 12px; overflow-wrap: anywhere; }
+[data-st=idle], [data-st=turn], [data-st=kids] { --c: var(--gray); } [data-st=work] { --c: var(--blue); } [data-st=ask] { --c: var(--amber); } [data-st=verify] { --c: var(--purple); }
+[data-st=done], [data-st=sent] { --c: var(--green); } [data-st=fail] { --c: var(--red); } [data-st=back] { --c: var(--orange); }
+svg text { font-family: 'Pretendard', 'Segoe UI', 'Malgun Gothic', sans-serif; }
+@media (max-width: 1100px) { .stage.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fake { display: none; } .panel { justify-content: center; } }
+@media (max-width: 640px) { .stage.four { grid-template-columns: minmax(0, 1fr); } .steps { flex-wrap: wrap; } .steps button { flex: 1 1 30%; } .wrap { padding: 12px 10px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>진행 중인 작업을 그림으로 보기 · 시안 4가지</h1>
+  <div class="bar">
+    <div class="set tabs" id="tabs" role="group" aria-label="시안 고르기"></div>
+    <div class="set end" id="sizes" role="group" aria-label="넓이"><span class="lab">넓이</span></div>
+    <div class="set" id="looks" role="group" aria-label="보기 설정"></div>
+  </div>
+  <div class="bar">
+    <div class="set" id="states" role="group" aria-label="상태 골라 보기"><span class="lab">상태 골라 보기</span></div>
+    <div class="set" id="whos" role="group" aria-label="누구를 바꿀지"><span class="lab">누구를</span></div>
+  </div>
+  <div class="play">
+    <button type="button" id="pause"></button>
+    <div class="set" id="speeds" role="group" aria-label="빠르기"></div>
+    <div class="now" id="now"></div>
+    <div class="steps" id="steps" role="group" aria-label="이야기의 장면"></div>
+  </div>
+  <main class="stage" id="stage"></main>
+</div>
+<script>
+'use strict';
+// ── 작은 도구 ──
+const NS = 'http://www.w3.org/2000/svg';
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2);
+const pop = (k) => { const q = clamp(k) - 1; return 1 + 2.7 * q ** 3 + 1.7 * q ** 2; }; // 살짝 튀어나왔다 자리 잡는다
+const mod = (v, n) => ((v % n) + n) % n;
+const wave = (t, every, shift = 0) => Math.sin((t / every + shift) * TAU);
+const rnd = (n) => mod(Math.sin(n * 127.1 + 11.7) * 43758.5453, 1);
+const r2 = (v) => Math.round(v * 100) / 100;
+
+// 값이 바뀔 때만 쓴다. 화면을 매 순간 다시 그리므로 쓸데없는 쓰기를 줄인다
+function A(node, key, value) { const seen = (node._ ??= {}); if (seen[key] !== value) { seen[key] = value; node.setAttribute(key, value); } }
+const at = (node, x, y, turn = 0, sx = 1, sy = sx) => A(node, 'transform', `translate(${r2(x)} ${r2(y)})${turn ? ` rotate(${r2(turn)})` : ''}${sx !== 1 || sy !== 1 ? ` scale(${r2(sx)} ${r2(sy)})` : ''}`);
+const show = (node, on) => A(node, 'display', on ? 'inline' : 'none');
+const fade = (node, v) => A(node, 'opacity', r2(clamp(v)));
+// 글로 쓴 그림을 넣고, data-r 이 붙은 조각을 이름으로 돌려준다. 이름 끝이 * 이면 여러 개다
+function put(parent, html = '') {
+  const el = document.createElementNS(NS, 'g');
+  el.innerHTML = html;
+  parent.append(el);
+  const found = { el };
+  for (const node of el.querySelectorAll('[data-r]')) {
+    const name = node.dataset.r;
+    if (name.endsWith('*')) (found[name.slice(0, -1)] ??= []).push(node); else found[name] = node;
+  }
+  return found;
+}
+// 꺾인 길 위의 한 점. k 는 0~1
+function along(points, k) {
+  const lens = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  const gone = clamp(k) * lens.reduce((a, b) => a + b, 0);
+  let left = gone;
+  let i = 0;
+  while (i < lens.length - 1 && left > lens[i]) { left -= lens[i]; i += 1; }
+  const q = lens[i] ? clamp(left / lens[i]) : 1;
+  return { x: lerp(points[i][0], points[i + 1][0], q), y: lerp(points[i][1], points[i + 1][1], q), dx: Math.sign(Math.round(points[i + 1][0] - points[i][0])), gone, leg: i, q };
+}
+
+// ── 상태 ── 모양은 지금 제품의 상태 모양(● ◆ ■ ✓ ○)을 따른다
+const ICON = {
+  idle: '<circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  kids: '<circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  turn: '<path d="M3 1.5h8L7 7l4 5.5H3L7 7z" fill="currentColor"/>',
+  work: '<circle cx="7" cy="7" r="4.8" fill="currentColor"/>',
+  ask: '<path d="M7 1L13 7 7 13 1 7z" fill="currentColor"/>',
+  verify: '<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9l4 4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  sent: '<path d="M2.2 7.4l3.3 3.4 6.3-7.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  done: '<path d="M1.8 7.4l3.6 3.7 6.8-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  back: '<path d="M5.5 2L2 5.5 5.5 9M2.4 5.5H9a3 3 0 010 6H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  fail: '<rect x="2" y="2" width="10" height="10" fill="currentColor"/>',
+};
+const icon = (st) => `<svg viewBox="0 0 14 14" aria-hidden="true">${ICON[st]}</svg>`;
+const WORD = { idle: '대기', kids: '결과 기다림', turn: '차례 기다림', work: '일하는 중', ask: '답을 기다림', verify: '검증 중', sent: '보고함', done: '끝남', back: '되돌려 보냄', fail: '실패' };
+const LEADS = [
+  { key: 'ui', name: '화면', color: '#f0708c' },
+  { key: 'sv', name: '서버', color: '#22a79d' },
+  { key: 'ts', name: '테스트', color: '#6fae4e' },
+  { key: 'dc', name: '문서', color: '#e2a82b' },
+];
+
+// ── 네 시안이 함께 쓰는 이야기 ── [시작(초), 상태, 있는 곳, 옮겨 가는 시간, 하는 일]
+const PLACE = ['owner', 'wait', 'work', 'report', 'check', 'out'];
+const GO = '일감을 받아 가는 중';
+const CHECKED = '규칙대로 됐는지 확인 중';
+const TALE = {
+  ui: [[0, 'idle', 'owner', 0, '곧 시작'], [1, 'idle', 'work', 2.6, GO], [3.6, 'work', 'work', 0, 'Coupon.jsx 고치는 중'], [13, 'work', 'work', 0, '테스트·빌드 돌리는 중'], [24, 'sent', 'report', 4.5, '보고함'], [40, 'verify', 'check', 2.5, CHECKED], [47, 'back', 'work', 4.5, '지적: 빈 쿠폰이면 오류'], [51.5, 'work', 'work', 0, 'Coupon.jsx 고치는 중'], [57, 'verify', 'check', 4, '고친 것을 다시 확인받는 중'], [64, 'done', 'out', 2.5, '쿠폰 입력칸 완성']],
+  sv: [[0, 'idle', 'owner', 0, '곧 시작'], [1.7, 'idle', 'work', 2.6, GO], [4.3, 'work', 'work', 0, 'discount.js 고치는 중'], [13, 'ask', 'work', 0, '쿠폰을 겹쳐 써도 되나요?'], [20, 'work', 'work', 0, 'discount.js 고치는 중'], [26, 'sent', 'report', 4.5, '보고함'], [40.4, 'verify', 'check', 2.5, CHECKED], [47.6, 'done', 'out', 2.5, '할인 계산 완성']],
+  ts: [[0, 'idle', 'owner', 0, '곧 시작'], [2.4, 'idle', 'wait', 2.4, GO], [4.8, 'turn', 'wait', 0, '서버가 같은 파일을 고치고 있음'], [28, 'work', 'work', 1.6, 'discount.test.js 고치는 중'], [35, 'sent', 'report', 4.5, '보고함'], [40.8, 'verify', 'check', 2.5, CHECKED], [48.2, 'done', 'out', 2.5, '쿠폰 테스트 완성']],
+  dc: [[0, 'idle', 'owner', 0, '곧 시작'], [3.1, 'idle', 'work', 2.6, GO], [5.7, 'work', 'work', 0, 'README.md 고치는 중'], [17, 'sent', 'report', 4.5, '보고함'], [41.2, 'verify', 'check', 2.5, CHECKED], [48.8, 'done', 'out', 2.5, '사용법 글 완성']],
+};
+const OWNER = [[0, 'work', '일을 나눠 맡기는 중'], [6, 'kids', '넷에게 맡겨 둠'], [13, 'ask', '서버의 질문을 전함'], [20, 'kids', '넷에게 맡겨 둠'], [40, 'work', '검증자에게 넘김'], [47, 'back', '화면에 다시 맡김'], [51.5, 'kids', '화면이 고치는 중'], [64, 'done', '결과를 나에게 보고함']];
+const CHECKER = [[0, 'idle', '검증할 것을 기다림'], [40, 'verify', '규칙을 하나씩 확인 중'], [47, 'back', '지적 1개를 적음'], [51.5, 'idle', '고친 것을 기다림'], [57, 'verify', '고친 것을 다시 확인 중'], [64, 'done', '지적 없음']];
+const STEPS = [[0, '나눠 맡김', '오너가 일을 넷으로 나눠 맡깁니다'], [6, '함께 일함', '셋이 함께 일하고, 테스트는 차례를 기다립니다'], [13, '답을 기다림', '서버가 물어볼 것이 생겨 멈추고 내 답을 기다립니다'], [27, '차례가 옴', '서버가 끝나 테스트가 일을 시작합니다'], [40, '검증', '검증자가 네 결과를 하나씩 확인합니다'], [47, '되돌려 보냄', '화면의 결과에 빠진 것이 있어 되돌려 보내고, 고친 뒤 다시 확인합니다'], [64, '끝남', '모두 통과해 오너가 결과를 보고합니다']];
+const TOTAL = 74;
+// 상태를 직접 고르면 그 상태로 들어가는 움직임부터 보여 준다: [떠난 곳, 있는 곳, 옮겨 가는 시간, 하는 일]
+const PICK = {
+  work: ['work', 'work', 0, '파일을 고치는 중'], turn: ['owner', 'wait', 2.4, '앞의 일이 끝나길 기다림'], ask: ['work', 'work', 0, '이렇게 해도 되나요?'],
+  verify: ['report', 'check', 2.4, CHECKED], done: ['check', 'out', 2.4, '맡은 일을 마침'], fail: ['work', 'work', 0, '오류가 나서 멈춤'],
+};
+const last = (list, t) => list.findLastIndex((row) => row[0] <= t);
+
+// ── 사람 ── 사무실·주방·기차역이 같은 사람을 쓴다. 발끝이 (0,0), 키는 약 120
+const LOOK = {
+  owner: { skin: '#f3c9a5', hair: '#454a70', top: '#5f5ad0', low: '#33365a' }, ui: { skin: '#ffdac0', hair: '#e8607f', top: '#ff9d7a', low: '#5b6ea8' }, sv: { skin: '#d9a273', hair: '#39323a', top: '#22a79d', low: '#3c4757' },
+  ts: { skin: '#f9d3ab', hair: '#e08a2c', top: '#7dbb5c', low: '#4e5a48' }, dc: { skin: '#c78c63', hair: '#50301f', top: '#eebb3c', low: '#7a5470' }, vf: { skin: '#f0c39c', hair: '#8f5e3d', top: '#a07b54', low: '#54463c' },
+};
+const HAIR_BACK = {
+  ui: '<circle cy="-31" r="11"/><path d="M-29 2Q-33-31 0-31 33-31 29 2L30 15Q23 21 18 13L-18 13Q-23 21-30 15Z"/>',
+  dc: '<path d="M-30 0Q-35-33 0-33 35-33 30 0L34 33Q17 41 0 36-17 41-34 33Z"/>',
+  ts: [[-25, -8, 10], [-24, 4, 8], [25, -8, 10], [24, 4, 8], [-17, -22, 12], [0, -28, 13], [17, -22, 12]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join(''),
+  vf: '<circle cx="-24" cy="4" r="7"/><circle cx="24" cy="4" r="7"/>',
+};
+const HAIR = {
+  owner: '<path d="M-27-1Q-31-33 4-32 31-31 27-1 22-10 18-18 2-8-14-18-22-12-27-1Z"/>',
+  ui: '<path d="M-26-3Q-25-28 2-28 27-27 26-3 18-8 14-15 4-4-26-3Z"/>',
+  sv: '<path d="M-26-3Q-29-30 0-30 29-30 26-3 22-12 17-15L-17-15Q-22-12-26-3Z"/>',
+  ts: '<circle cx="-15" cy="-19" r="8"/><circle cx="-3" cy="-22" r="9"/><circle cx="11" cy="-20" r="9"/><circle cx="20" cy="-13" r="6"/>',
+  dc: '<path d="M-27 2Q-28-28 1-28-3-10-27 2Z"/><path d="M27 2Q28-28-1-28 3-10 27 2Z"/>',
+};
+const FACE = { // 얼굴과 함께 도는 것
+  owner: '<g fill="#ffffff30" stroke="#2a2d48" stroke-width="2"><rect x="-17" y="-5" width="14" height="11" rx="3"/><rect x="3" y="-5" width="14" height="11" rx="3"/><path d="M-3-1h6"/></g>',
+  dc: '<g fill="#ffffff30" stroke="#6b3b2a" stroke-width="2"><circle cx="-9.5" cy="1" r="8"/><circle cx="9.5" cy="1" r="8"/><path d="M-1.5 0h3"/></g>',
+  vf: '<path d="M0 9Q-4 6-11 10-6 14 0 12 6 14 11 10 4 6 0 9Z" fill="#8f5e3d"/>',
+};
+const WEAR = { // 머리에 쓴 것
+  sv: '<path d="M-28-2A28 29 0 0128-2" fill="none" stroke="#e8edf2" stroke-width="4"/><rect x="-33" y="-8" width="9" height="17" rx="4" fill="#22c7b8"/><rect x="24" y="-8" width="9" height="17" rx="4" fill="#22c7b8"/>',
+  ts: '<path d="M-26-13Q0-21 26-13" fill="none" stroke="#3c4a3a" stroke-width="4"/><g fill="#a8e6ff" stroke="#3c4a3a" stroke-width="2.5"><circle cx="-8" cy="-18" r="7"/><circle cx="8" cy="-18" r="7"/></g>',
+  vf: '<path d="M-28-6Q-28-36 0-37 28-36 28-6 14-13 0-13-14-13-28-6Z" fill="#a07b54"/><path d="M-10-36Q-14-22-13-12M10-36Q14-22 13-12M-27-18Q0-26 27-18" fill="none" stroke="#7d5c3b" stroke-width="2"/><path d="M-20-11Q0-4 20-11 14-18 0-18-14-18-20-11Z" fill="#8a6641"/><circle cy="-37" r="3.5" fill="#7d5c3b"/>',
+};
+const CLOTHES = {
+  owner: '<path d="M-9-64L0-52 9-64" fill="#fff"/><path d="M-3-56h6l2 18-5 6-5-6z" fill="#ff6b6b"/>', ui: '<path d="M-23-48Q0-42 23-48M-24-37Q0-31 24-37M-23-26Q0-20 23-26" stroke="#fff" stroke-width="3.5" fill="none"/>',
+  sv: '<path d="M-12-63Q0-50 12-63" stroke="#168078" stroke-width="5" fill="none"/><path d="M-4-55v11M4-55v11" stroke="#fff" stroke-width="2"/><path d="M-12-34h24l3 12h-30z" fill="#168078"/>',
+  ts: '<path d="M-19-62Q-25-60-24-30L-22-17-9-15-7-64Z" fill="#f4f7f4"/><path d="M19-62Q25-60 24-30L22-17 9-15 7-64Z" fill="#f4f7f4"/>',
+  dc: '<path d="M-6-65L0-54 6-65" fill="#fff"/><path d="M0-54V-15" stroke="#b98a1f" stroke-width="2"/><g fill="#8a6414"><circle cx="5" cy="-44" r="2"/><circle cx="5" cy="-33" r="2"/><circle cx="5" cy="-22" r="2"/></g>',
+  vf: '<path d="M-17-63L-4-46-9-15M17-63L4-46 9-15" fill="none" stroke="#7d5c3b" stroke-width="3"/><path d="M-10-64h20l-4 9h-12z" fill="#c44f4f"/>',
+};
+const TALL = { owner: 16, ui: 2, sv: 6, ts: 0, dc: 8, vf: -2 };
+const hue = (key) => LEADS.find((one) => one.key === key)?.color ?? { owner: '#5f5ad0', vf: '#a07b54' }[key];
+const toque = (tall, band) => `<path d="M-20-12L-22-${18 + tall}Q-37-${22 + tall}-30-${34 + tall}-22-${45 + tall}-9-${39 + tall} 1-${49 + tall} 11-${39 + tall} 25-${45 + tall} 30-${33 + tall} 35-${21 + tall} 22-${18 + tall}L20-12Q0-19-20-12Z" fill="#fbfcff" stroke="#c9d2dd" stroke-width="1.5"/><path d="M-21-21Q0-28 21-21L20-12Q0-19-20-12Z" fill="${band}"/>`;
+const MOUTH = { smile: 'M-5 0Q0 5 5 0', flat: 'M-4 1H4', sad: 'M-5 3Q0-2 5 3', oh: 'M-3 1a3 3.5 0 106 0 3 3.5 0 10-6 0', grin: 'M-7-1Q0 11 7-1Z', wave: 'M-6 1Q-3-2 0 1T6 1' };
+const EYES = {
+  open: '<ellipse cx="-9" rx="3.1" ry="4"/><ellipse cx="9" rx="3.1" ry="4"/><circle cx="-7.9" cy="-1.5" r="1.1" fill="#fff"/><circle cx="10.1" cy="-1.5" r="1.1" fill="#fff"/>',
+  happy: '<path d="M-13 1Q-9-5-5 1M5 1Q9-5 13 1" fill="none" stroke="#2b2430" stroke-width="2.6" stroke-linecap="round"/>',
+  shut: '<path d="M-13 0Q-9 4-5 0M5 0Q9 4 13 0" fill="none" stroke="#2b2430" stroke-width="2.4" stroke-linecap="round"/>',
+  dizzy: '<path d="M-12-3l6 6m0-6l-6 6M6-3l6 6m0-6l-6 6" stroke="#2b2430" stroke-width="2.4" stroke-linecap="round"/>',
+};
+function person(parent, key, chef = false) {
+  const c = LOOK[key];
+  const sleeve = chef ? '#e4e9f1' : key === 'ts' ? '#e6ece6' : c.top;
+  const limb = (r, color, w) => `<path data-r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
+  const coat = `<path d="M-10-64Q0-52 10-64L6-54 0-49-6-54Z" fill="${hue(key)}"/><g fill="#aab4c4"><circle cx="-6" cy="-42" r="2"/><circle cx="6" cy="-42" r="2"/><circle cx="-6" cy="-31" r="2"/><circle cx="6" cy="-31" r="2"/></g>`;
+  const p = put(parent, `<ellipse data-r="shadow" rx="25" ry="6" fill="#000" opacity=".22"/>${limb('legL', c.low, 11)}${limb('legR', c.low, 11)}<ellipse data-r="shoeL" rx="8.5" ry="5" fill="#2a2530"/><ellipse data-r="shoeR" rx="8.5" ry="5" fill="#2a2530"/>
+  <g data-r="up"><g data-r="hair" fill="${c.hair}">${HAIR_BACK[key] ?? ''}</g>
+  <path d="M-19-62Q-25-60-24-30L-22-17Q0-11 22-17L24-30Q25-60 19-62 0-69-19-62Z" fill="${chef ? '#f7f9fd' : c.top}"/>${chef ? coat : CLOTHES[key]}
+  <g data-r="head"><circle cx="-26" cy="2" r="5" fill="${c.skin}"/><circle cx="26" cy="2" r="5" fill="${c.skin}"/><rect x="-27" y="-26" width="54" height="51" rx="25" fill="${c.skin}"/>${key === 'sv' ? `<path d="M-26 1Q-25 27 0 27 25 27 26 1 18 11 10 8 0 5-10 8-18 11-26 1Z" fill="${c.hair}"/>` : ''}
+    <g data-r="face"><g fill="#ff7a7a" opacity=".38"><ellipse cx="-16" cy="9" rx="4.5" ry="3"/><ellipse cx="16" cy="9" rx="4.5" ry="3"/></g><g fill="#2b2430">${Object.entries(EYES).map(([name, art]) => `<g data-r="${name}">${art}</g>`).join('')}</g><g data-r="brows" stroke="${c.hair}" stroke-width="2.6" stroke-linecap="round"><path data-r="browL" d="M-13 0h8"/><path data-r="browR" d="M5 0h8"/></g>${FACE[key] ?? ''}<path data-r="mouth" stroke="${key === 'sv' ? '#ffd9c4' : '#8a3b3b'}" stroke-width="2.3" stroke-linecap="round" fill="none"/></g>
+    <g fill="${c.hair}">${HAIR[key] ?? ''}</g>${chef ? toque(TALL[key], hue(key)) : WEAR[key] ?? ''}<path data-r="sweat" d="M0-6Q5 1 0 4-5 1 0-6Z" fill="#7cc8ff"/></g>
+  ${limb('armL', sleeve, 10.5)}<g data-r="handL"><g data-r="propL"></g><circle r="6.2" fill="${c.skin}"/></g>${limb('armR', sleeve, 10.5)}<g data-r="handR"><g data-r="propR"></g><circle r="6.2" fill="${c.skin}"/></g></g>`);
+  const seed = key.charCodeAt(0) + key.charCodeAt(1);
+  const arm = (node, side, [x, y]) => A(node, 'd', `M${side * 20} -54Q${r2((side * 20 + x) / 2 + side * 8)} ${r2((y - 54) / 2 + 6)} ${r2(x)} ${r2(y)}`);
+  p.pose = ({ x, y, s = 1, t = 0, bob = 0, lean = 0, tilt = 0, look = 0, down = 0, hL = [-24, -26], hR = [24, -26], step = null, mouth = 'smile', eyes = 'open', brow = 0, sweat = false }) => {
+    at(p.el, x, y, 0, s);
+    const swing = step === null ? 0 : Math.sin(step); const lift = step === null ? 0 : Math.cos(step);
+    const feet = [[-9 + swing * 11, -Math.max(0, lift) * 7], [9 - swing * 11, -Math.max(0, -lift) * 7]];
+    A(p.legL, 'd', `M-9 -20L${r2(feet[0][0])} ${r2(feet[0][1] - 5)}`); A(p.legR, 'd', `M9 -20L${r2(feet[1][0])} ${r2(feet[1][1] - 5)}`);
+    at(p.shoeL, feet[0][0] + look * 0.4, feet[0][1] - 3); at(p.shoeR, feet[1][0] + look * 0.4, feet[1][1] - 3);
+    A(p.up, 'transform', `translate(0 ${r2(-bob - (step === null ? 0 : Math.abs(lift) * 3))}) rotate(${r2(lean)})`);
+    const head = `translate(0 -66) rotate(${r2(tilt)}) translate(0 -22)`;
+    A(p.head, 'transform', head); A(p.hair, 'transform', head);
+    at(p.face, look, down);
+    const blink = eyes === 'open' && mod(t + rnd(seed) * 4, 3.7) < 0.13;
+    for (const name of Object.keys(EYES)) show(p[name], name === (blink ? 'shut' : eyes));
+    at(p.brows, 0, -9 - Math.abs(brow) * 0.2); A(p.browL, 'transform', `rotate(${r2(brow)} -9 0)`); A(p.browR, 'transform', `rotate(${r2(-brow)} 9 0)`);
+    A(p.mouth, 'd', MOUTH[mouth]); A(p.mouth, 'fill', mouth === 'grin' ? '#8a3b3b' : 'none'); at(p.mouth, 0, key === 'vf' ? 17 : 12);
+    show(p.sweat, sweat); if (sweat) { const k = mod(t, 1.4) / 1.4; at(p.sweat, 25, -12 + k * 16); fade(p.sweat, 1 - k); }
+    arm(p.armL, -1, hL); arm(p.armR, 1, hR); at(p.handL, ...hL); at(p.handR, ...hR);
+  };
+  return p;
+}
+
+// ── 이름표와 말풍선 ──
+function tag(parent, x, y, w, h, name, lines = 2) {
+  const node = document.createElementNS(NS, 'foreignObject');
+  for (const [k, v] of Object.entries({ x, y, width: w, height: h })) node.setAttribute(k, v);
+  node.innerHTML = `<div class="tag" style="--lines:${lines}"><div class="r"><b>${name}</b><span class="pill"></span></div><p></p></div>`;
+  parent.append(node);
+  const box = node.querySelector('.tag'); const pill = box.querySelector('.pill'); const p = box.querySelector('p');
+  let was = '';
+  return ({ st, line }) => { const now = `${st}|${line}`; if (now === was) return; was = now; box.dataset.st = st; pill.innerHTML = icon(st) + WORD[st]; p.textContent = line === WORD[st] ? '' : line; p.hidden = !p.textContent; };
+}
+const star = (r, color) => `<path d="${Array.from({ length: 10 }, (_, i) => { const q = i % 2 ? r * 0.46 : r; const a = (i / 10) * TAU - TAU / 4; return `${i ? 'L' : 'M'}${r2(Math.cos(a) * q)} ${r2(Math.sin(a) * q)}`; }).join('')}Z" fill="${color}" stroke-linejoin="round"/>`;
+const gear = (r, teeth, color, hole = 'var(--card)') => `<path d="${Array.from({ length: teeth * 4 }, (_, i) => { const q = i % 4 < 2 ? r : r * 0.78; const a = ((i + 0.5) / (teeth * 4)) * TAU; return `${i ? 'L' : 'M'}${r2(Math.cos(a) * q)} ${r2(Math.sin(a) * q)}`; }).join('')}Z" fill="${color}" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/><circle r="${r2(r * 0.5)}" fill="${hole}" opacity=".45"/><circle r="${r2(r * 0.18)}" fill="${hole}"/>`;
+// 담당이 지금 만드는 것. 110×72 칸 안에서 움직인다
+const MAKING = {
+  ui: '<rect x="-42" y="-27" width="84" height="54" rx="5" fill="#fff" stroke="#c7cfdd"/><path d="M-42-16V-22a5 5 0 015-5H37a5 5 0 015 5v6z" fill="#f0708c"/><g data-r="m*"><rect x="-35" y="-10" width="30" height="20" rx="3" fill="#ffd3dc"/></g><g data-r="m*"><rect x="2" y="-10" width="33" height="6" rx="3" fill="#b9c5d8"/></g><g data-r="m*"><rect x="2" y="0" width="24" height="6" rx="3" fill="#d4dce8"/></g><g data-r="m*"><rect x="8" y="13" width="28" height="9" rx="4" fill="#4f8ff7"/></g><path data-r="hand" d="M0 0l0 14 4-4 3 7 3-1-3-7 5 0z" fill="#222" stroke="#fff" stroke-width="1.2"/>',
+  sv: `<rect x="-46" y="-29" width="64" height="58" rx="5" fill="#202a35"/><g fill="none" stroke-width="4" stroke-linecap="round"><path data-r="m*" d="M-39-20h26" stroke="#7fd6cb"/><path data-r="m*" d="M-33-10h36" stroke="#f0b35f"/><path data-r="m*" d="M-33 0h22" stroke="#8fb5ff"/><path data-r="m*" d="M-33 10h40" stroke="#7fd6cb"/><path data-r="m*" d="M-39 20h18" stroke="#e58ab0"/></g><g transform="translate(31 -9)"><g data-r="g1">${gear(17, 8, '#22a79d')}</g></g><g transform="translate(35 19)"><g data-r="g2">${gear(11, 7, '#8fa3b8')}</g></g>`,
+  ts: `<rect x="-34" y="-30" width="68" height="60" rx="5" fill="#fff" stroke="#c7cfdd"/><rect x="-14" y="-34" width="28" height="9" rx="4" fill="#6fae4e"/>${[-15, 0, 15].map((y) => `<rect x="-26" y="${y - 5}" width="11" height="11" rx="2.5" fill="#edf1f6" stroke="#b8c2d0"/><path d="M-8 ${y + 1}h32" stroke="#cbd4e0" stroke-width="4" stroke-linecap="round"/><path data-r="m*" d="M-24 ${y}l3.5 4 6-8" fill="none" stroke="#2f9e2f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}`,
+  dc: '<path d="M-44-22Q-22-30 0-20 22-30 44-22V26Q22 18 0 28-22 18-44 26Z" fill="#fffaf0" stroke="#d8c79f"/><path d="M0-20V28" stroke="#d8c79f"/><g stroke="#a98b55" stroke-width="3" stroke-linecap="round" fill="none"><path data-r="m*" d="M-36-12Q-22-16-9-11"/><path data-r="m*" d="M-36-1Q-22-5-9 0"/><path data-r="m*" d="M-36 10Q-22 6-9 11"/><path data-r="m*" d="M9-11Q22-16 36-12"/><path data-r="m*" d="M9 0Q22-5 30-3"/></g><g data-r="hand"><path d="M0 0l3-9 12-14 7 6-12 14z" fill="#e2a82b"/><path d="M0 0l3-9 7 6z" fill="#5a4632"/></g>',
+};
+const PARTS = { ui: 4, sv: 5, ts: 3, dc: 5 };
+const KINDS = { work: 'var(--blue)', turn: 'var(--line2)', ask: '#ffb700', verify: 'var(--purple)', sent: 'var(--green)', done: 'var(--green)', back: 'var(--orange)', fail: 'var(--red)' };
+function bubble(parent, key, quiet = []) {
+  const b = put(parent, `<path data-r="skin" d="M-55-84H55a9 9 0 019 9V-13a9 9 0 01-9 9H9L0 7-9-4H-55a9 9 0 01-9-9V-75a9 9 0 019-9Z" fill="var(--card)" stroke-width="2.5"/>
+  <g transform="translate(0 -44)">
+    <g data-r="work">${MAKING[key]}</g>
+    <g data-r="turn"><g data-r="glass"><path d="M-17-27H17M-17 27H17" stroke="#b07d4c" stroke-width="6" stroke-linecap="round"/><path d="M-13-24H13Q13-8 3 0 13 8 13 24H-13Q-13 8-3 0-13-8-13-24Z" fill="#a9d9ee" fill-opacity=".45" stroke="#8fb9cc" stroke-width="2"/><path data-r="sandA" fill="#f1b84b"/><path data-r="sandB" fill="#f1b84b"/><path data-r="fall" d="M0-2V20" stroke="#f1b84b" stroke-width="2"/></g><g fill="var(--gray)"><circle data-r="d*" cx="28" r="3.4"/><circle data-r="d*" cx="38" r="3.4"/><circle data-r="d*" cx="48" r="3.4"/></g></g>
+    <g data-r="ask"><circle r="29" fill="#ffce2f"/><path d="M-9-8Q-9-19 1-19 12-19 12-9 12-2 4 2 1 4 1 8" fill="none" stroke="#3a2a00" stroke-width="6.5" stroke-linecap="round"/><circle cx="1" cy="18" r="4" fill="#3a2a00"/></g>
+    <g data-r="verify"><rect x="-24" y="-29" width="48" height="58" rx="4" fill="#fff" stroke="#c7cfdd"/><path d="M-15-17H15M-15-6H15M-15 5H15M-15 16H5" stroke="#c3cbd8" stroke-width="4" stroke-linecap="round"/><g data-r="lens"><circle r="14" fill="#cda0ff" fill-opacity=".35" stroke="#8d54d6" stroke-width="4"/><path d="M10 10L21 21" stroke="#8d54d6" stroke-width="6" stroke-linecap="round"/></g></g>
+    <g data-r="sent"><rect x="-22" y="-27" width="44" height="54" rx="4" fill="#fff" stroke="#c7cfdd"/><path d="M-13-15H13M-13-5H13M-13 5H3" stroke="#c3cbd8" stroke-width="4" stroke-linecap="round"/><circle cx="17" cy="17" r="13" fill="#4ba336"/><path d="M11 17l4.5 5 8-9.5" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g data-r="done"><g data-r="star">${star(28, '#ffc93c')}</g><g data-r="sp*">${star(7, '#ff8fa8')}</g><g data-r="sp*">${star(6, '#7cc8ff')}</g><g data-r="sp*">${star(7, '#8edb78')}</g></g>
+    <g data-r="back"><rect x="-27" y="-28" width="46" height="56" rx="4" fill="#fff" stroke="#c7cfdd"/><path d="M-18-16H9M-18-6H2" stroke="#c3cbd8" stroke-width="4" stroke-linecap="round"/><g data-r="arrow"><path d="M31 24V8a10 10 0 00-10-10H-6" fill="none" stroke="#e8662b" stroke-width="7"/><path d="M-20-2L-3-15V11Z" fill="#e8662b"/></g></g>
+    <g data-r="fail"><path d="M-30 5a13 13 0 013-25 18 18 0 0134-4 14 14 0 0119 15 11 11 0 01-3 14z" fill="#6f7c8e"/><path data-r="bolt" d="M4 0L-9 17H0L-5 32 13 11H4L10 0Z" fill="#ffce2f" stroke="#c98a00" stroke-width="1"/></g>
+  </g>`);
+  return (st, t, age, x, y, s, still) => {
+    const on = st in KINDS && !quiet.includes(st);
+    show(b.el, on);
+    if (!on) return;
+    for (const kind of Object.keys(KINDS)) show(b[kind], kind === st);
+    A(b.skin, 'stroke', KINDS[st]);
+    const shake = st === 'fail' && !still ? wave(t, 0.13) * 2 * clamp(1.6 - age) : 0;
+    at(b.el, x + shake, y + (st === 'ask' && !still ? -Math.abs(wave(t, 1.3)) * 9 : 0), 0, s * (0.2 + 0.8 * pop(age / 0.35)));
+    if (st === 'work') {
+      const n = PARTS[key]; const k = still ? n : (mod(t, 4.6) / 3.6) * n;
+      b.m.forEach((node, i) => {
+        const q = clamp(k - i);
+        if (key === 'ui') { fade(node, q * 3); at(node, 0, (1 - ease(q)) * 8); } else if (key === 'ts') fade(node, q > 0.7 ? 1 : 0);
+        else { A(node, 'pathLength', 1); A(node, 'stroke-dasharray', `${r2(q)} 2`); fade(node, q > 0 ? 1 : 0); }
+      });
+      if (key === 'ui') { const p = along([[-20, 4], [18, -4], [14, 6], [22, 18], [23, 18]], k / n); at(b.hand, p.x, p.y); }
+      if (key === 'sv') { at(b.g1, 0, 0, t * 70); at(b.g2, 0, 0, -t * 100 + 12); }
+      if (key === 'dc') { const i = Math.min(n - 1, Math.floor(k)); const row = [[-36, -12, -9], [-36, -1, -9], [-36, 10, -9], [9, -12, 36], [9, 0, 30]][i]; at(b.hand, lerp(row[0], row[2], clamp(k - i)), row[1] + wave(t, 0.18) * 1.5); }
+    } else if (st === 'turn') {
+      const q = mod(t, 4) / 4; const k = clamp(q / 0.86);
+      at(b.glass, -14, 0, ease(clamp((q - 0.88) / 0.12)) * 180);
+      const w = Math.max(0, 11 * (1 - k * 0.8)); A(b.sandA, 'd', `M${r2(-w)} ${r2(lerp(-19, -1, k))}H${r2(w)}L0 0Z`);
+      A(b.sandB, 'd', `M-11 23Q0 ${r2(17 - k * 25)} 11 23Z`); show(b.fall, k < 0.98);
+      b.d.forEach((node, i) => fade(node, still || mod(t * 0.7 - i * 0.2, 1) < 0.5 ? 1 : 0.25));
+    } else if (st === 'verify') { const a = still ? 0.6 : t * 1.5; at(b.lens, Math.cos(a) * 13, Math.sin(a * 1.6) * 15); }
+    else if (st === 'done') { at(b.star, 0, 0, wave(t, 2.4) * 12, 1 + wave(t, 1.2) * 0.06); b.sp.forEach((node, i) => { const a = i * 2.1 + t * 0.9; at(node, Math.cos(a) * 41, Math.sin(a) * 25, t * 80, 0.7 + 0.4 * wave(t, 1, i / 3)); }); }
+    else if (st === 'back') at(b.arrow, wave(t, 0.9) * 4, 0);
+    else if (st === 'fail') { const q = mod(t, 1.5); fade(b.bolt, still || q < 0.18 || (q > 0.3 && q < 1.1) ? 1 : 0.15); }
+  };
+}
+// 연기나 김. 몇 덩이가 돌아가며 피어오른다
+function smoke(parent, n, color, size = 1) {
+  const g = put(parent, Array.from({ length: n }, () => `<circle data-r="p*" r="6" fill="${color}"/>`).join(''));
+  return (on, t, x, y, { rise = 46, every = 1.6, drift = 10, strong = 0.6 } = {}) => {
+    show(g.el, on); if (!on) return;
+    at(g.el, x, y);
+    g.p.forEach((node, i) => { const k = mod(t / every + i / n, 1); at(node, Math.sin(k * 5 + i * 2) * drift * k, -k * rise, 0, size * (0.5 + k * 1.5)); fade(node, strong * (1 - k) * Math.min(1, k * 6)); });
+  };
+}
+function confetti(parent, w, h, n = 60) {
+  const colors = ['#ff6b81', '#ffc93c', '#6fd06a', '#5aa9ff', '#c58bff'];
+  const g = put(parent, Array.from({ length: n }, (_, i) => `<rect data-r="p*" x="-4" y="-2.5" width="8" height="5" rx="1" fill="${colors[i % 5]}"/>`).join(''));
+  return (age, on) => {
+    show(g.el, on && age < 9); if (!on || age >= 9) return;
+    g.p.forEach((node, i) => { const k = age * (0.75 + rnd(i) * 0.5) - rnd(i + 50) * 2.4; const y = -20 + k * h * 0.27; show(node, k > 0 && y < h); at(node, rnd(i + 9) * w + Math.sin(age * 2 + i) * 22, y, age * 200 + i * 40, 1, Math.cos(age * 6 + i)); });
+  };
+}
+
+// 상태마다의 몸짓. 사무실과 주방이 함께 쓴다
+function gesture(st, t, i, still) {
+  const w = (every, shift = 0) => (still ? 0 : wave(t, every, shift + i * 0.23));
+  switch (st) {
+    case 'kids': case 'turn': { const sip = still ? 0 : clamp(Math.sin((t / 4 + i * 0.2) * TAU) * 3 - 1); return { hL: [lerp(-26, -9, sip), lerp(-46, -72, sip)], hR: [17, -42 + (w(0.5) > 0 ? 2 : 0)], mouth: sip > 0.5 ? 'oh' : 'flat', eyes: sip > 0.6 ? 'shut' : 'open', look: w(5) * 6, tilt: w(5) * 4 }; }
+    case 'ask': return { hR: [31 + w(0.7) * 7, -122], hL: [-17, -42], mouth: 'oh', brow: -16, tilt: -5 + w(1.4) * 3, bob: Math.abs(w(0.7)) * 4, lean: 3 };
+    case 'verify': return { hL: [-5, -47], hR: [6, -47 + w(0.3)], mouth: 'wave', brow: -12, look: 6, sweat: true, lean: w(0.9) * 2.5, tilt: 4 };
+    case 'sent': return { hL: [-33, -92], hR: [33, -92], eyes: 'happy', tilt: w(4) * 5, bob: w(3) * 1.5 };
+    case 'done': return { hL: [-31 - w(0.5) * 5, -120], hR: [31 + w(0.5) * 5, -120], eyes: 'happy', mouth: 'grin', bob: Math.abs(w(0.8)) * 13, tilt: w(0.8) * 5 };
+    case 'back': return { hL: [-19, -46], hR: [19, -46], mouth: 'sad', brow: -16, down: 2, tilt: 5, sweat: true };
+    case 'fail': return { hL: [-27, -103], hR: [27, -103], eyes: 'dizzy', mouth: 'wave', tilt: w(0.45) * 5, brow: -14 };
+    default: return { hL: [-20, -42], hR: [20, -42], look: w(4.2) * 5, tilt: w(4.2) * 3 };
+  }
+}
+const FOLDER = (color) => `<g data-r="folder" transform="translate(-2 -8) rotate(-8)"><path d="M-15-13h11l4 5h15v23h-30z" fill="${color}" stroke="#0003"/><rect x="-11" y="-10" width="22" height="16" fill="#fff"/><path d="M-15-4h30v19h-30z" fill="${color}"/></g>`;
+const REDPAPER = '<g data-r="red" transform="translate(-2 -10) rotate(8)"><rect x="-13" y="-17" width="26" height="33" rx="2" fill="#fff" stroke="#0003"/><path d="M-7-8l14 14m0-14l-14 14" stroke="#e03e3e" stroke-width="4" stroke-linecap="round"/></g>';
+const MUG = '<g data-r="mug"><rect x="-8" y="-13" width="15" height="15" rx="3" fill="#fff" stroke="#0002"/><path d="M-8-9a5 5 0 000 8" fill="none" stroke="#fff" stroke-width="3"/><rect x="-8" y="-8" width="15" height="4" fill="#ff8f6b"/></g>';
+const GLASS = '<g data-r="lens"><path d="M0 0L-9-14" stroke="#6b4a2b" stroke-width="5" stroke-linecap="round"/><circle cx="-16" cy="-25" r="13" fill="#bfe6ff" fill-opacity=".4" stroke="#e9c46a" stroke-width="4"/></g>';
+const roundTrip = (k) => (k < 0.45 ? ease(k / 0.45) : k < 0.55 ? 1 : 1 - ease((k - 0.55) / 0.45));
+
+// ── 1. 캐릭터 사무실 ──
+function office(root, narrow) {
+  const [W, H] = narrow ? [400, 748] : [1200, 672];
+  const rows = narrow ? [208, 455, 702] : [505];
+  const S = narrow ? 1 : 1.22;
+  const walk = narrow ? 0.72 : 1.08;
+  const lift = narrow ? 42 : 46; const tall = narrow ? 84 : 88; const wide = narrow ? 180 : 158;
+  const seats = narrow ? { owner: [102, 0], vf: [298, 0], ui: [102, 1], sv: [298, 1], ts: [102, 2], dc: [298, 2] } : { owner: [118, 0], vf: [1080, 0], ui: [345, 0], sv: [517, 0], ts: [689, 0], dc: [861, 0] };
+  const floorAt = narrow ? 150 : 432; const aisle = narrow ? 279 : 646;
+  const cloud = (x, y, s) => `<g data-r="cloud*" data-x="${x}" data-y="${y}" data-s="${s}" fill="#fff" opacity=".85"><circle r="13"/><circle cx="15" cy="-5" r="16"/><circle cx="32" cy="1" r="12"/><rect x="-6" y="1" width="42" height="12" rx="6"/></g>`;
+  const pane = (x, y, w, h, n) => { const id = `of-${narrow ? 'n' : 'w'}-${n}-${Math.random().toString(36).slice(2, 7)}`; return `<rect x="${x - 8}" y="${y - 8}" width="${w + 16}" height="${h + 16}" rx="6" fill="var(--of-frame)"/><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/></clipPath><g clip-path="url(#${id})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--of-sky2)"/><rect x="${x}" y="${y}" width="${w}" height="${h * 0.5}" fill="var(--of-sky1)" opacity=".75"/>
+    <g style="opacity:var(--glow)">${Array.from({ length: 14 }, (_, i) => `<circle data-r="twinkle*" cx="${r2(x + rnd(i + n * 20) * w)}" cy="${r2(y + rnd(i + 40 + n) * h * 0.55)}" r="1.5" fill="#fff"/>`).join('')}${n === 1 ? `<circle cx="${x + w * 0.78}" cy="${y + h * 0.25}" r="${h * 0.12}" fill="#fff3c4"/>` : ''}</g>
+    <g style="opacity:calc(1 - var(--glow) * .82)">${cloud(x, y + h * 0.3, h / 150)}${cloud(x + w * 0.6, y + h * 0.48, h / 210)}</g>
+    ${Array.from({ length: Math.ceil(w / 26) }, (_, i) => { const tallness = h * (0.2 + rnd(i * 3 + n) * 0.32); const left = x + i * 26; return `<rect x="${left}" y="${r2(y + h - tallness)}" width="24" height="${r2(tallness)}" fill="var(--of-city)"/>${Array.from({ length: Math.floor(tallness / 12) }, (__, j) => (rnd(i * 7 + j * 3 + n) > 0.45 ? `<rect x="${left + 4 + (j % 2) * 9}" y="${r2(y + h - tallness + 5 + j * 11)}" width="5" height="5" fill="#ffe29a" style="opacity:calc(.15 + var(--glow) * .8)"/>` : '')).join('')}`; }).join('')}
+    </g><path d="M${x + w / 2} ${y}v${h}M${x} ${y + h * 0.55}h${w}" stroke="var(--of-frame)" stroke-width="5"/><rect x="${x - 14}" y="${y + h + 5}" width="${w + 28}" height="9" rx="3" fill="var(--of-frame)"/>`; };
+  const plant = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><g data-r="leaf*" fill="var(--of-leaf)"><path d="M0-30Q-38-50-34-88 0-74 0-30Z"/><path d="M0-30Q36-52 36-84 2-72 0-30Z"/><path d="M0-28Q-14-78 2-108 20-76 0-28Z"/></g><path d="M-20-34h40l-5 34h-30z" fill="#d9764f"/><rect x="-23" y="-40" width="46" height="10" rx="4" fill="#e78a62"/></g>`;
+  const back = put(root, `<rect width="${W}" height="${H}" fill="var(--of-wall)"/>${narrow ? pane(162, 24, 76, 78, 1) : pane(256, 58, 220, 150, 1) + pane(610, 58, 220, 150, 2)}
+    <rect y="${floorAt - (narrow ? 26 : 70)}" width="${W}" height="${narrow ? 26 : 70}" fill="var(--of-wall2)"/><rect y="${floorAt - (narrow ? 28 : 74)}" width="${W}" height="5" fill="var(--of-trim)"/><rect y="${floorAt - 7}" width="${W}" height="7" fill="var(--of-trim)"/>
+    <rect y="${floorAt}" width="${W}" height="${H - floorAt}" fill="var(--of-floor)"/>${Array.from({ length: 12 }, (_, i) => `<path d="M${r2(W / 2 + (i - 5.5) * W * 0.075)} ${floorAt}L${r2(W / 2 + (i - 5.5) * W * 0.17)} ${H}" stroke="var(--of-floor2)" stroke-width="3"/>`).join('')}
+    ${narrow ? `<ellipse cx="200" cy="282" rx="190" ry="20" fill="var(--of-rug)"/><ellipse cx="200" cy="528" rx="150" ry="16" fill="var(--of-rug)" opacity=".7"/>` : `<ellipse cx="600" cy="624" rx="520" ry="40" fill="var(--of-rug)"/><ellipse cx="600" cy="624" rx="490" ry="32" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="3" stroke-dasharray="10 9"/>`}
+    ${narrow ? '' : `<g transform="translate(28 66)"><rect width="184" height="138" rx="8" fill="var(--of-frame)"/><rect x="7" y="7" width="170" height="124" rx="4" fill="var(--card)"/><g fill="var(--sub)" font-size="12.5" text-anchor="middle"><text x="35" y="26">할 일</text><text x="92" y="26">하는 중</text><text x="149" y="26">끝</text></g><path d="M63 14v110M121 14v110M14 34h156" stroke="var(--line2)"/>${LEADS.map((one) => `<g data-r="note*"><rect x="-19" y="-9" width="38" height="18" rx="3" fill="${one.color}"/><path d="M-12-2h24M-12 3h14" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".85"/></g>`).join('')}</g>
+    <g transform="translate(543 118)"><circle r="33" fill="var(--of-frame)"/><circle r="27" fill="var(--card)"/><g stroke="var(--ink)" stroke-linecap="round"><path d="M0-23v4M0 23v-4M23 0h-4M-23 0h4" stroke-width="2.5"/><path data-r="hour" d="M0 3V-12" stroke-width="4"/><path data-r="min" d="M0 4V-19" stroke-width="2.6"/></g><circle r="3" fill="var(--red)"/></g>
+    <g transform="translate(902 74)"><rect width="268" height="10" y="62" rx="3" fill="var(--of-desk)"/><rect width="268" height="10" y="132" rx="3" fill="var(--of-desk)"/>${Array.from({ length: 13 }, (_, i) => `<rect x="${12 + i * 13}" y="${62 - 32 - rnd(i) * 18}" width="11" height="${r2(32 + rnd(i) * 18)}" rx="1.5" fill="${['#e07a7a', '#7aa7e0', '#8fc47f', '#e0b45c', '#a98be0'][i % 5]}"/>`).join('')}<g transform="translate(222 62) scale(.55)"><path d="M-22-34h44l-6 34h-32z" fill="#7aa7e0"/><path d="M0-34Q-26-60-22-84 0-70 0-34Q26-64 24-80 4-66 0-34" fill="var(--of-leaf)"/></g><circle cx="42" cy="106" r="24" fill="#5fa8d8"/><path d="M26 92q12-6 18 4t-8 12q-12-2-10-16M50 108q12-4 14 4t-10 12q-8-6-4-16" fill="#7fcf8a"/><g transform="translate(104 132)"><path d="M-14 0h28l-5-10V-28a9 9 0 00-18 0v18z" fill="#e9c46a"/><path d="M-9-28h-9q0 13 10 14M9-28h9q0 13-10 14" fill="none" stroke="#e9c46a" stroke-width="4"/></g><rect x="146" y="88" width="44" height="44" rx="4" fill="#c98f5d"/><path d="M146 102h44M160 110h16" stroke="#8a5b35" stroke-width="3"/><rect x="198" y="98" width="52" height="34" rx="4" fill="#8fa3b8"/><circle cx="214" cy="115" r="10" fill="#2a3340"/><circle cx="214" cy="115" r="4" fill="#77cfff"/></g>
+    <g transform="translate(720 208)"><g data-r="catTail"><path data-r="tail" d="" fill="none" stroke="#e59a4f" stroke-width="8" stroke-linecap="round"/></g><ellipse cx="0" cy="-13" rx="27" ry="14" fill="#f0a75c"/><path d="M-8-26q3 12 0 24M4-27q3 12 0 25" stroke="#d98440" stroke-width="4" fill="none"/><circle cx="-25" cy="-21" r="13" fill="#f0a75c"/><path d="M-36-27l1-13 9 6zM-15-27l1-12-10 5z" fill="#f0a75c"/><path data-r="catEye" d="M-32-21q3 3 5 0M-23-21q3 3 5 0" stroke="#5a3518" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M-26-17l1.500 2 1.500-2z" fill="#b8543c"/></g>${plant(30, 470, 0.95)}${plant(1178, 476, 0.9)}`}`);
+  const cleaner = narrow ? null : put(root, '<ellipse cy="9" rx="33" ry="8" fill="#000" opacity=".2"/><path d="M-30-4v8a30 9 0 0060 0v-8z" fill="#7f8da0"/><ellipse cy="-4" rx="30" ry="10" fill="#e8edf3"/><ellipse cy="-6" rx="11" ry="4" fill="#b7c3d2"/><circle data-r="lamp" cx="21" cy="3" r="3" fill="#5fe08a"/>');
+  const says = Object.fromEntries(LEADS.map(({ key }) => [key, bubble(root, key)])); // 말풍선은 사람 뒤에 둔다. 지나가는 사람과 치켜든 손을 가리지 않는다
+  const people = put(root).el;
+  const actors = Object.entries(seats).map(([key, [x, row]], n) => {
+    const base = rows[row]; const lead = LEADS.findIndex((one) => one.key === key);
+    const body = person(people, key);
+    body.propR.innerHTML = key === 'vf' ? GLASS : FOLDER(key === 'owner' ? '#fff3c9' : hue(key)) + REDPAPER;
+    body.propL.innerHTML = MUG;
+    const props = Object.fromEntries(['folder', 'red', 'mug', 'lens'].map((name) => [name, body.el.querySelector(`[data-r=${name}]`)]));
+    const desk = put(people, `<ellipse cx="0" cy="2" rx="${wide / 2 + 12}" ry="8" fill="#000" opacity=".18"/><rect x="${-wide / 2}" y="${8 - tall}" width="${wide}" height="${tall - 8}" rx="5" fill="var(--of-desk2)"/><rect x="${-wide / 2 - 5}" y="${-tall}" width="${wide + 10}" height="12" rx="4" fill="var(--of-desk)"/>
+      <g transform="translate(0 ${-tall})">${key === 'owner' ? `<g transform="translate(52 0)"><rect x="-25" y="-6" width="50" height="6" rx="2" fill="#8593a8"/>${LEADS.map((one, i) => `<g data-r="paper*"><rect x="-21" y="${-12 - i * 6}" width="42" height="5" rx="1.500" fill="${one.color}"/><rect x="-19" y="${-9 - i * 6}" width="38" height="2" fill="#fff"/></g>`).join('')}</g><g transform="translate(-58 0)"><rect x="-17" y="-13" width="34" height="13" rx="3" fill="#e9c46a"/><text y="-3" font-size="9.500" font-weight="700" text-anchor="middle" fill="#4a3500">오너</text></g>`
+      : key === 'vf' ? `<g transform="translate(-56 0)"><path d="M-2 0v-36" stroke="#b58b3a" stroke-width="4"/><rect x="-14" y="-5" width="24" height="5" rx="2" fill="#b58b3a"/><path d="M-24-34q2-18 22-18t22 18z" fill="#3f9b6d"/><path d="M-20-34L-34 0H32L16-34Z" fill="#ffeaa0" style="opacity:calc(.1 + var(--glow) * .2)"/></g><g transform="translate(34 0)">${LEADS.map((one, i) => `<g data-r="paper*"><g transform="translate(${i * 9 - 14} ${-2 - i * 2}) rotate(${i * 5 - 8})"><rect x="-15" y="-3" width="30" height="4" rx="1" fill="${one.color}"/><rect x="-13" y="-6" width="26" height="3" fill="#fff"/></g></g>`).join('')}</g>`
+      : `<ellipse data-r="shine" cx="0" cy="-20" rx="36" ry="24" fill="#8ec5ff" opacity=".2"/><g data-r="laptop"><rect x="-29" y="-33" width="58" height="35" rx="4" fill="#d5dce6"/><rect x="-29" y="-33" width="58" height="35" rx="4" fill="none" stroke="#9aa8ba" stroke-width="1.500"/><circle cy="-16" r="6" fill="${hue(key)}"/></g><rect x="-36" y="-2" width="72" height="4" rx="2" fill="#9aa8ba"/><g data-r="cup"><rect x="${wide / 2 - 26}" y="-14" width="13" height="14" rx="3" fill="${hue(key)}"/></g>`}</g>`);
+    at(desk.el, x, base);
+    const set = tag(desk.el, -wide / 2 + 2, 16 - tall, wide - 4, tall - 22, { owner: '오너', vf: '검증자' }[key] ?? LEADS[lead].name);
+    const fumes = lead < 0 ? null : smoke(desk.el, 5, '#59606c', 1.1);
+    const home = [x, base - lift];
+    const spot = { owner: narrow ? [130, aisle] : [214, aisle], vf: narrow ? [270, aisle] : [1010, aisle] };
+    const path = (to) => {
+      if (!narrow) { const gap = x + (key === 'vf' ? -1 : 1) * (wide / 2 + 9); return [home, [gap, home[1]], [gap, aisle], to]; }
+      if (row === 0) return [home, [200, home[1]], [200, aisle], to];
+      const lane = rows[row - 1] + 74;
+      return [home, [x, lane], [200, lane], [200, aisle], to];
+    };
+    return { key, n, lead, base, home, body, desk, set, fumes, path, spot, props, queue: narrow ? [326 - lead * 84, aisle] : [292 - lead * 62, aisle + (lead % 2) * 8] };
+  });
+  const party = confetti(root, W, H);
+  let order = '';
+  return { W, H, draw(v) {
+    const { t, still } = v;
+    back.cloud.forEach((node, i) => { const span = narrow ? 130 : 330; at(node, Number(node.dataset.x) - 60 + mod(i * span * 0.45 + t * 5, span), Number(node.dataset.y), 0, Number(node.dataset.s)); });
+    back.twinkle.forEach((node, i) => fade(node, 0.55 + 0.45 * wave(t, 2 + rnd(i) * 2, rnd(i))));
+    if (!narrow) {
+      back.leaf.forEach((node, i) => A(node, 'transform', `rotate(${r2(wave(t, 5, i * 0.3) * 2)})`));
+      A(back.hour, 'transform', `rotate(${r2(270 + t * 2)})`); A(back.min, 'transform', `rotate(${r2(t * 24)})`);
+      A(back.tail, 'd', `M24-10Q46-6 ${r2(44 + wave(t, 2.6) * 9)} 14T${r2(46 + wave(t, 2.6, 0.15) * 14)} 40`);
+      const lap = mod(t / 26, 2); at(cleaner.el, lerp(330, 960, ease(lap < 1 ? lap : 2 - lap)), 570 + wave(t, 7) * 9); fade(cleaner.lamp, mod(t, 1) < 0.5 ? 1 : 0.3);
+      back.note.forEach((node, i) => { const one = v.ags[i]; const col = (p) => (p === 'owner' || p === 'wait' ? 0 : p === 'out' ? 2 : 1); at(node, 35 + 57 * lerp(col(one.from), col(one.place), ease(one.k)), 47 + i * 22, one.st === 'fail' ? 12 : 0); });
+    }
+    for (const one of actors) {
+      const { key, body, desk } = one;
+      const seat = { x: one.home[0], y: one.home[1], s: S, t };
+      let pose = seat; let walking = false; let folder = false; let red = false; let mug = false;
+      const go = (points, k, carry) => { const p = along(points, k); walking = k > 0.001 && k < 0.999; const scale = lerp(S, walk, p.leg > 0 || p.q > 0.9 ? 1 : p.q); const step = p.gone / (narrow ? 7 : 11);
+        pose = { x: p.x, y: p.y, s: scale, t, step: walking ? step : null, look: 0, hL: [-24 - Math.sin(step) * 8, -30], hR: carry ? [15, -46] : [24 + Math.sin(step) * 8, -30], bob: 0 }; return p; };
+      if (one.lead >= 0) {
+        const a = v.ags[one.lead]; const { st, k, from, place } = a;
+        const g = gesture(st, t, one.lead, still);
+        let trip = 0;
+        if (from === 'owner') { // 오너 앞에 서 있다가 일감을 들고 자리로 간다
+          if (place === 'owner') { pose = { x: one.queue[0], y: one.queue[1], s: walk, t, look: -6, bob: still ? 0 : Math.abs(wave(t, 1.6, one.lead * 0.3)) * 3 }; }
+          else if (k < 1) { const p = go([...one.path(one.queue)].reverse(), ease(k), true); folder = true; pose.look = p.dx * 7; pose.s = p.leg === (narrow ? 3 : 2) ? lerp(walk, S, p.q) : walk; if (k < 0.01) pose.look = -6; }
+        } else if (k < 1 && (place === 'report' || (place === 'check' && from === 'work') || st === 'back')) {
+          const q = roundTrip(k); const points = one.path(place === 'report' ? one.spot.owner : one.spot.vf);
+          const p = go(points, q, true); const home = k > 0.5;
+          folder = !home && st !== 'back'; red = home && st === 'back'; pose.look = p.dx * 7 * (home ? -1 : 1); trip = 1;
+          if (!folder && !red) pose.hR = [24, -30];
+          if (st === 'back') { pose.mouth = 'sad'; pose.brow = -14; } else if (home) pose.eyes = 'happy';
+        }
+        if (pose === seat) {
+          if (st === 'work') { const tap = (n) => (still ? 0 : Math.max(0, wave(t, 0.26, n + one.lead * 0.13)) * 6); pose = { ...seat, hL: [-31, -46 - tap(0)], hR: [31, -46 - tap(0.5)], bob: still ? 0 : wave(t, 0.52) * 0.8, tilt: wave(t, 3.4, one.lead * 0.2) * 3, look: wave(t, 3.4, one.lead * 0.2) * 3, down: 3, mouth: mod(t + one.lead, 6) < 1 ? 'oh' : 'smile' }; }
+          else { pose = { ...seat, ...g }; mug = st === 'turn'; }
+        }
+        says[key](trip || (from === 'owner' && k < 1) ? 'idle' : st, t, a.age - (st === 'sent' ? a.tr : 0), one.home[0], one.base - (narrow ? 164 : 194), narrow ? 0.72 : 0.94, still);
+        fade(desk.shine, st === 'work' ? 0.25 + 0.12 * wave(t, 0.7, one.lead) : 0);
+        at(desk.laptop, 0, 0, st === 'fail' ? 9 : 0); show(desk.cup, st !== 'turn');
+        one.fumes(st === 'fail', t, 4, -tall - 24, { rise: narrow ? 50 : 70, strong: 0.75 });
+        one.set(a);
+      } else if (key === 'owner') {
+        const { st } = v.owner;
+        if (v.carry > 0 && v.carry < 1) { const p = go(one.path(one.spot.vf), roundTrip(v.carry), true); folder = v.carry < 0.5; pose.look = p.dx * 7 * (v.carry < 0.5 ? 1 : -1); }
+        else if (st === 'work') pose = { ...seat, hR: [36 + (still ? 0 : wave(t, 1) * 5), -72], hL: [-22, -44], mouth: mod(t, 0.7) < 0.35 ? 'oh' : 'smile', look: 5, tilt: wave(t, 2) * 3 };
+        else if (st === 'back') pose = { ...seat, hR: [38, -86 + (still ? 0 : wave(t, 0.8) * 4)], hL: [-18, -42], brow: 10, look: 6, mouth: 'flat' };
+        else { pose = { ...seat, ...gesture(st, t, 4, still) }; mug = st === 'kids'; }
+        desk.paper.forEach((node, i) => { const a = v.ags[i]; show(node, a.place === 'report' && a.k >= 0.5 && !(v.carry > 0)); });
+        one.set(v.owner);
+      } else {
+        const { st } = v.vf;
+        if (st === 'verify') { const a = still ? 0.8 : t * 1.7; pose = { ...seat, hR: [22 + Math.cos(a) * 9, -52 + Math.sin(a * 1.3) * 9], hL: [-19, -44], look: 5 + Math.cos(a) * 2, down: 3, tilt: 5, mouth: 'flat', brow: 8 }; }
+        else if (st === 'back') pose = { ...seat, hR: [33, -104 + (still ? 0 : wave(t, 0.7) * 5)], hL: [-19, -44], brow: 12, mouth: 'oh', look: -4 };
+        else pose = { ...seat, ...gesture(st, t, 5, still) };
+        desk.paper.forEach((node, i) => { const a = v.ags[i]; show(node, a.place === 'check' ? (a.from === 'work' ? a.k >= 0.45 : !v.carry || v.carry >= 0.45) : a.st === 'done' ? a.k < 0.5 : a.st === 'back' && a.k < 0.5); });
+        one.set(v.vf);
+      }
+      body.pose(pose); show(body.shadow, pose !== seat && pose.y > one.base);
+      if (key !== 'vf') { show(one.props.folder, folder); show(one.props.red, red); } else show(one.props.lens, ['verify', 'back'].includes(v.vf.st));
+      show(one.props.mug, mug);
+      one.y = pose.y;
+    }
+    // 아래쪽에 있는 것이 앞에 보인다
+    const list = actors.flatMap((one) => [[one.y + one.n * 0.01, one.body.el], [one.base, one.desk.el]]).sort((a, b) => a[0] - b[0]);
+    const now = list.map(([, el]) => (el.dataset.n ??= String(actors.findIndex((one) => one.body.el === el || one.desk.el === el)) + (actors.some((one) => one.desk.el === el) ? 'd' : 'p'))).join();
+    if (now !== order) { order = now; people.append(...list.map(([, el]) => el)); }
+    party(v.endAge, v.ended && !still);
+  } };
+}
+
+// ── 2. 공장 컨베이어 ──
+const faceArt = (dark) => `<g data-r="face"><g fill="${dark}">${Object.entries(EYES).map(([name, art]) => `<g data-r="${name}">${art}</g>`).join('')}</g><path data-r="mouth" transform="translate(0 11)" stroke="${dark}" stroke-width="2.6" stroke-linecap="round" fill="none"/></g>`;
+const setFace = (r, eyes, mouth, t, seed) => { const blink = eyes === 'open' && mod(t + seed * 1.3, 3.4) < 0.13; for (const name of Object.keys(EYES)) show(r[name], name === (blink ? 'shut' : eyes)); A(r.mouth, 'd', MOUTH[mouth]); };
+const FEEL = { idle: ['open', 'smile'], kids: ['open', 'flat'], turn: ['shut', 'flat'], work: ['open', 'smile'], ask: ['open', 'oh'], verify: ['open', 'wave'], sent: ['happy', 'smile'], done: ['happy', 'grin'], back: ['open', 'sad'], fail: ['dizzy', 'wave'] };
+const LAMP = { idle: '#7c8796', turn: '#e5484d', work: '#4d9bff', ask: '#ffc21a', verify: '#a96bff', sent: '#4fbf4a', done: '#4fbf4a', back: '#ff8a3c', fail: '#ff3b3b' };
+function factory(root, narrow) {
+  const [W, H] = narrow ? [400, 724] : [1200, 640];
+  const K = narrow ? 0.64 : 1;
+  const lanes = LEADS.map((_, i) => (narrow ? 212 + i * 158 : 176 + i * 140));
+  const X = narrow ? { owner: -26, wait: 66, work: 176, report: 260, check: 306, out: 351, from: 8, to: 328 } : { owner: 140, wait: 370, work: 560, report: 742, check: 872, out: 1076, from: 178, to: 1022 };
+  const bot = (color) => `<path data-r="wire" d="M0-58V-74" stroke="var(--fa-metal3)" stroke-width="4"/><circle data-r="bulb" cy="-78" r="6"/><path data-r="armA" fill="none" stroke="var(--fa-metal3)" stroke-width="8" stroke-linecap="round"/><rect x="-26" y="-10" width="52" height="34" rx="9" fill="${color}"/><rect x="-12" y="-2" width="24" height="12" rx="4" fill="#fff" opacity=".85"/><path data-r="beat" d="" fill="none" stroke="#e5484d" stroke-width="2"/><rect x="-34" y="-58" width="68" height="48" rx="14" fill="${color}"/><rect x="-27" y="-51" width="54" height="34" rx="9" fill="#101722"/><g transform="translate(0 -38) scale(.92)">${faceArt('#7ff0ff')}</g>`;
+  const back = put(root, `<rect width="${W}" height="${H}" fill="var(--fa-wall)"/>${narrow ? '' : [[250, 90, 74], [690, 470, 92], [1110, 150, 66], [420, 560, 58]].map(([x, y, r], i) => `<g transform="translate(${x} ${y})"><g data-r="big*">${gear(r, 10 + i, 'var(--fa-gear)', 'var(--fa-wall)')}</g></g>`).join('')}
+    ${lanes.map((y) => `<rect x="0" y="${y + 24 * K}" width="${W}" height="${narrow ? 7 : 9}" fill="var(--fa-wall2)"/><path d="M0 ${y + 24 * K}H${W}" stroke="var(--fa-metal2)" stroke-width="1.500" opacity=".6"/>`).join('')}
+    ${narrow ? '' : `<path d="M182 30H770" stroke="var(--fa-metal2)" stroke-width="7"/><path data-r="chain" d="M182 30H770" stroke="var(--fa-metal3)" stroke-width="3" stroke-dasharray="7 7"/>${Array.from({ length: 6 }, (_, i) => `<g data-r="hook*"><path d="M0 0v13a5 5 0 105 5" fill="none" stroke="var(--fa-metal3)" stroke-width="3"/><g transform="translate(0 25) scale(.62)">${[gear(15, 8, '#8fa3b8'), star(15, '#ffc93c'), '<rect x="-13" y="-10" width="26" height="22" rx="3" fill="#d79c5e"/><path d="M-13-2h26" stroke="#a87038" stroke-width="3"/>'][i % 3]}</g></g>`).join('')}`}`);
+  const line = lanes.map((y, i) => {
+    const { key, name, color } = LEADS[i];
+    const belt = put(root, `<rect x="${X.from}" y="${y}" width="${X.to - X.from}" height="${20 * K}" rx="${10 * K}" fill="var(--fa-belt)" stroke="var(--fa-metal2)" stroke-width="1.500"/><g data-r="marks" stroke="var(--fa-metal3)" stroke-width="${2.6 * K}" fill="none" stroke-linecap="round" stroke-linejoin="round"><path data-r="ahead" d="${Array.from({ length: Math.ceil((X.to - X.from) / 30) - 1 }, (_, n) => `M${X.from + n * 30 + 4} ${y + 5 * K}l${6 * K} ${5 * K}l${-6 * K} ${5 * K}`).join('')}"/><path data-r="astern" stroke="#ff8a3c" d="${Array.from({ length: Math.ceil((X.to - X.from) / 30) - 1 }, (_, n) => `M${X.from + n * 30 + 10} ${y + 5 * K}l${-6 * K} ${5 * K}l${6 * K} ${5 * K}`).join('')}"/></g>
+      ${[X.from + 9 * K, X.to - 9 * K].map((x) => `<g transform="translate(${x} ${y + 10 * K}) scale(${K})"><g data-r="roll*"><circle r="11" fill="var(--fa-roll)"/><path d="M-7 0H7M0-7V7" stroke="var(--fa-metal2)" stroke-width="3"/></g></g>`).join('')}`);
+    // 출고 트럭
+    const truck = put(root, `<g data-r="body"><rect x="-54" y="0" width="106" height="9" rx="2" fill="${color}"/><path d="M-54-14v14M50-24V0" stroke="${color}" stroke-width="5" stroke-linecap="round"/><path d="M54 9V-34h26q9 0 13 9l8 18v16z" fill="${color}"/><path d="M62-27h17q5 0 8 6l5 11H62z" fill="#cfeaff"/><rect x="96" y="-6" width="7" height="8" rx="2" fill="#fff2b0"/></g><g><g transform="translate(-32 14)"><g data-r="wheel*"><circle r="9.500" fill="#20252c"/><circle r="4" fill="#aab4c1"/><path d="M-4 0H4" stroke="#20252c" stroke-width="2"/></g></g><g transform="translate(76 14)"><g data-r="wheel*"><circle r="9.500" fill="#20252c"/><circle r="4" fill="#aab4c1"/><path d="M-4 0H4" stroke="#20252c" stroke-width="2"/></g></g></g>`);
+    const puffs = smoke(root, 4, '#aab4c1', K * 0.7);
+    const TOP = {
+      ui: ['#f0708c', '#4f8ff7', '#ffc93c'].map((paint, n) => `<g transform="translate(${n * 46 - 46} -79)"><rect x="-17" y="-32" width="34" height="33" rx="6" fill="var(--fa-window)" stroke="var(--fa-metal2)" stroke-width="3"/><path data-r="paint*" fill="${paint}"/><circle data-r="fizz*" r="2.500" fill="#fff" opacity=".7"/></g>`).join(''),
+      sv: `<g transform="translate(-40 -84)"><g data-r="cogA">${gear(31, 11, '#22a79d', 'var(--fa-wall)')}</g></g><g transform="translate(9 -88)"><g data-r="cogB">${gear(20, 8, 'var(--fa-metal3)', 'var(--fa-wall)')}</g></g><rect x="38" y="-108" width="15" height="34" rx="3" fill="var(--fa-metal3)"/><rect x="34" y="-112" width="23" height="7" rx="3" fill="var(--fa-metal2)"/>`,
+      ts: `<g transform="translate(0 -88)"><circle r="25" fill="var(--fa-metal2)"/><circle r="20" fill="#fff"/><path d="M-14 6A15 15 0 01-6-13" stroke="#4fbf4a" stroke-width="5" fill="none"/><path d="M-2-15A15 15 0 0114 6" stroke="#ff9f43" stroke-width="5" fill="none"/><path data-r="needle" d="M0 4V-15" stroke="#c0353a" stroke-width="3" stroke-linecap="round"/><circle r="3.500" fill="#333"/></g>${[-62, -44].map((x) => `<circle data-r="bead*" cx="${x}" cy="-87" r="6.500" fill="#6fdc5a"/>`).join('')}<circle data-r="bead*" cx="44" cy="-87" r="6.500" fill="#6fdc5a"/>`,
+      dc: '<path d="M-66-80L-46-104L-26-80" fill="var(--fa-metal2)"/><g transform="translate(-46 -101)"><g data-r="cogA"><circle r="22" fill="#fffaf0" stroke="#d8c79f" stroke-width="2"/><circle r="14" fill="none" stroke="#d8c79f" stroke-width="1.500"/><circle r="6" fill="#a98b55"/><path d="M0-6V-21" stroke="#d8c79f" stroke-width="2"/></g></g><path d="M-26-92Q-8-86 6-79" stroke="#fffaf0" stroke-width="7" fill="none"/><g data-r="page"><rect x="12" y="-112" width="32" height="38" rx="2" fill="#fffaf0" stroke="#d8c79f"/><path d="M18-104h20M18-97h20M18-90h13" stroke="#a98b55" stroke-width="2.500"/></g>',
+    }[key];
+    const rear = put(root, `<rect x="-60" y="-60" width="120" height="61" fill="var(--fa-window)"/><g data-r="lit"><rect x="-60" y="-60" width="120" height="61" fill="${color}" opacity=".22"/></g>`);
+    const box = put(root, `<g data-r="spin"><g data-r="plain"><rect x="-22" y="-44" width="44" height="44" rx="4" fill="#d79c5e"/><path d="M-22-32H22" stroke="#b67a3f" stroke-width="2"/><rect x="-6" y="-44" width="12" height="12" fill="#f0c98f"/></g><g data-r="nice"><rect x="-22" y="-44" width="44" height="44" rx="4" fill="${color}"/><path d="M-22-34H22" stroke="#fff" stroke-width="5" opacity=".55"/></g><g transform="translate(0 -20) scale(.82)">${faceArt('#3a2414')}</g><g data-r="bow"><path d="M0-43Q-19-60-17-47-15-39 0-43Q19-60 17-47 15-39 0-43Z" fill="#ffd84d" stroke="#d9a400" stroke-width="1.500"/></g><g data-r="flag"><path d="M14-42V-70" stroke="#7a4a2a" stroke-width="3"/><path d="M14-70H44L37-61 44-52H14Z" fill="#e5484d"/><path d="M22-65l8 8m0-8l-8 8" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/></g></g><g data-r="zzz" fill="var(--sub)" font-weight="700"><text data-r="z*" font-size="15">z</text><text data-r="z*" font-size="15">z</text></g>`);
+    const front = put(root, `${TOP}<g data-r="shell"><path fill-rule="evenodd" d="M-80-80H80a8 8 0 018 8V22H-88V-72a8 8 0 018-8ZM-58-60V0H58V-60Z" fill="var(--fa-metal)"/><path d="M-88-68H88" stroke="${color}" stroke-width="7"/><path d="M-73-52V14M73-52V14" stroke="var(--fa-metal3)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 13"/><rect x="-88" y="14" width="176" height="8" fill="var(--fa-metal2)"/></g>
+      <g data-r="tool">${{ ui: '<rect x="-9" y="-62" width="18" height="11" rx="2" fill="var(--fa-metal3)"/><path data-r="spray" d="M-4-51H4L17-28H-17Z" opacity=".6"/>', sv: '<rect x="-6" y="-94" width="12" height="42" fill="var(--fa-metal3)"/><rect x="-23" y="-56" width="46" height="11" rx="2" fill="var(--fa-metal2)" stroke="var(--fa-metal3)"/>', ts: '', dc: '<rect x="-5" y="-92" width="10" height="38" fill="var(--fa-metal3)"/><path d="M-15-56H15V-47H-15Z" fill="#a4452f"/>' }[key]}</g>
+      ${key === 'ts' ? '<g data-r="poke*"><path d="M-60-22H-34" stroke="var(--fa-metal3)" stroke-width="8"/><circle cx="-31" cy="-22" r="7" fill="#ffb347"/></g><g data-r="poke*"><path d="M60-22H34" stroke="var(--fa-metal3)" stroke-width="8"/><circle cx="31" cy="-22" r="7" fill="#ffb347"/></g>' : ''}
+      <path d="M-52-54L-30-54L-46-6L-52-6Z" fill="#fff" opacity=".12"/><g transform="translate(72 -80)"><path data-r="ray" d="M0-8L-34-26V10ZM0-8L34-26V10Z" fill="#ffc21a" opacity=".35"/><path d="M-10 0V-8a10 10 0 0120 0V0Z" data-r="lamp"/><rect x="-13" y="-1" width="26" height="5" rx="2" fill="var(--fa-metal2)"/></g><g data-r="spark" stroke="#ffd84d" stroke-width="3" stroke-linecap="round"><path data-r="sp*" d="M0 0l9-7"/><path data-r="sp*" d="M0 0l-9-8"/><path data-r="sp*" d="M0 0l3-11"/><path data-r="sp*" d="M0 0l11 2"/></g>`);
+    const fumes = smoke(root, 6, key === 'sv' ? '#dfe8f2' : '#6b7480', K * 1.2);
+    // 차례를 막는 차단기
+    const bar = put(root, `<rect x="-5" y="-30" width="10" height="34" rx="2" fill="var(--fa-metal2)"/><circle data-r="stop" cy="-38" r="8"/><g transform="translate(0 -22)"><g data-r="arm"><rect x="-44" y="-3" width="46" height="7" rx="3" fill="#fff"/><path d="M-40-3h9v7h-9zM-23-3h9v7h-9z" fill="#e5484d"/></g></g>`);
+    const says = bubble(root, key, ['work', 'turn', 'verify', 'sent', 'done', 'back']);
+    const set = narrow ? tag(root, 8, y - 129, 262, 48, name, 1) : tag(root, 190, y - 113, 226, 48, name, 1);
+    return { y, key, color, belt, truck, puffs, rear, box, front, fumes, bar, says, set };
+  });
+  // 검사대. 네 줄을 가로지르는 기둥을 검사 로봇이 오르내린다
+  const post = 37 * K;
+  const gate = put(root, `${lanes.map((y) => `<g data-r="beam*"><path d="M${X.check - 7 * K} ${y - 74 * K}L${X.check - 32 * K} ${y}H${X.check + 32 * K}L${X.check + 7 * K} ${y - 74 * K}Z" fill="#a96bff" opacity=".25"/><rect data-r="scan*" x="${X.check - 30 * K}" y="${y}" width="${60 * K}" height="3" rx="1.500" fill="#d9b8ff"/></g>`).join('')}<path d="M${X.check - post} ${narrow ? 62 : 66}V${H}M${X.check + post} ${narrow ? 62 : 66}V${H}" stroke="var(--fa-metal)" stroke-width="${9 * K}"/>${lanes.map((y) => `<path d="M${X.check - post} ${y - 84 * K}H${X.check + post}" stroke="var(--fa-metal2)" stroke-width="${7 * K}"/><rect x="${X.check - post - 7 * K}" y="${y + 20 * K}" width="${post * 2 + 14 * K}" height="${9 * K}" fill="var(--fa-metal2)"/>`).join('')}
+    <g data-r="eye"><rect x="-44" y="-15" width="88" height="24" rx="8" fill="#a07b54"/><path d="M-28-15Q-26-34 0-34 26-34 28-15Z" fill="#8a6641"/><circle cy="-4" r="15" fill="#101722" stroke="#e9c46a" stroke-width="4"/><circle data-r="iris" r="7" fill="#b78bff"/><circle cx="-4" cy="-9" r="2.500" fill="#fff"/></g>`);
+  const desk = put(root, narrow ? `<rect width="${W}" height="68" fill="var(--fa-wall2)"/><path d="M0 68H400" stroke="var(--fa-metal2)" stroke-width="4"/>`
+    : `<rect width="182" height="${H}" fill="var(--fa-metal2)"/><path d="M182 0V${H}" stroke="var(--fa-metal3)" stroke-width="5"/><rect x="14" y="86" width="150" height="138" rx="10" fill="var(--fa-window)" stroke="var(--fa-metal3)" stroke-width="5"/><g data-r="gauge"><circle cx="50" cy="272" r="25" fill="#fff" stroke="var(--fa-metal3)" stroke-width="5"/><g transform="translate(50 272)"><path data-r="dial" d="M0 5V-17" stroke="#c0353a" stroke-width="3.500" stroke-linecap="round"/><circle r="4" fill="#333"/></g></g><g>${['#4fbf4a', '#ffc21a', '#4d9bff'].map((c, i) => `<circle data-r="blink*" cx="${104 + i * 22}" cy="262" r="7" fill="${c}"/>`).join('')}</g><path d="M94 284h60" stroke="var(--fa-metal3)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/><rect x="18" y="322" width="142" height="116" rx="8" fill="var(--fa-window)"/><g transform="translate(66 378)"><g data-r="cog*">${gear(41, 12, '#7d78e0', 'var(--fa-window)')}</g></g><g transform="translate(122 410)"><g data-r="cog*">${gear(25, 8, 'var(--fa-metal3)', 'var(--fa-window)')}</g></g><path d="M24 462V600M48 462V600M72 462V600" stroke="var(--fa-metal)" stroke-width="13"/><path data-r="flow" d="M24 462V600M48 462V600M72 462V600" stroke="#8fd8ff" stroke-width="4" stroke-dasharray="12 20"/><g fill="var(--fa-metal3)"><rect x="12" y="500" width="72" height="9" rx="3"/><rect x="12" y="566" width="72" height="9" rx="3"/></g><path d="M104 470h54v120h-54z" fill="var(--fa-metal)"/><path d="M112 484h38M112 500h38M112 516h38M112 532h38" stroke="var(--fa-metal2)" stroke-width="6"/>${lanes.map((y) => `<rect x="160" y="${y - 58}" width="26" height="60" rx="3" fill="var(--fa-window)" stroke="var(--fa-metal3)" stroke-width="4"/><path data-r="flap*" d="M168 ${y - 54}V${y}M174 ${y - 54}V${y}M180 ${y - 54}V${y}" stroke="var(--fa-metal)" stroke-width="4"/>`).join('')}`);
+  const boss = put(root, bot('#6a65dc')); boss.arm = boss.armA;
+  const setOwner = narrow ? tag(root, 58, 10, 146, 48, '오너', 1) : tag(root, 10, 14, 162, 60, '오너');
+  const setCheck = narrow ? tag(root, 212, 10, 182, 48, '검증자', 1) : tag(root, 776, 5, 194, 48, '검증자', 1);
+  const party = confetti(root, W, H);
+  return { W, H, draw(v) {
+    const { t, still } = v;
+    back.big?.forEach((node, i) => at(node, 0, 0, t * (i % 2 ? -9 : 7)));
+    if (!narrow) {
+      A(back.chain, 'stroke-dashoffset', r2(-t * 26)); back.hook.forEach((node, i) => { const x = mod(i * 98 + t * 26, 588); at(node, 182 + x, 30, wave(t, 2, i * 0.2) * 6); fade(node, Math.min(x, 588 - x) / 14); });
+      A(desk.dial, 'transform', `rotate(${r2(v.ags.filter((a) => a.st === 'work').length * 28 - 50 + wave(t, 0.7) * 5)})`);
+      desk.cog.forEach((node, i) => at(node, 0, 0, i ? -t * 57 + 8 : t * 35)); desk.blink.forEach((node, i) => fade(node, mod(t * 1.3 + i / 3, 1) < 0.5 ? 1 : 0.3)); A(desk.flow, 'stroke-dashoffset', r2(-t * 40));
+    }
+    line.forEach((one, i) => {
+      const a = v.ags[i]; const { y, box, front, belt, truck, key } = one; const { st, k, age } = a;
+      const x = lerp(X[a.from], X[a.place], ease(k)); const moving = k < 1 && a.from !== a.place; const busy = st === 'work' && !moving;
+      const jolt = (every, size) => (still ? 0 : wave(t, every, i * 0.3) * size);
+      const shift = x + (busy ? t * 34 : 0);
+      A(belt.marks, 'transform', `translate(${r2(mod(shift, 30))} 0)`); show(belt.ahead, st !== 'back'); show(belt.astern, st === 'back'); belt.roll.forEach((node) => at(node, 0, 0, (shift / (11 * K)) * 57));
+      // 상자
+      const onTruck = a.place === 'out' && k > 0.94;
+      const thump = busy && key === 'sv' && mod(t, 0.9) < 0.12 && !still;
+      const shake = busy && key === 'ts' ? jolt(0.17, 2) : st === 'fail' ? jolt(0.11, 1.500) * clamp(2 - age) : 0;
+      at(box.el, x + shake * K, y - (moving ? Math.abs(jolt(0.36, 1.500)) : 0) - (onTruck ? Math.abs(jolt(0.8, 5)) * K : 0), 0, K * (thump ? 1.06 : 1), K * (thump ? 0.88 : 1));
+      A(box.spin, 'transform', st === 'fail' ? 'rotate(-13)' : st === 'ask' ? `rotate(${r2(jolt(1.200, 5))})` : st === 'turn' && !moving ? `scale(1 ${r2(1 + jolt(2.600, 0.025))})` : '');
+      const packed = ['report', 'check', 'out'].includes(a.place) || st === 'back';
+      show(box.plain, !packed); show(box.nice, packed); show(box.bow, st === 'done'); show(box.flag, st === 'back');
+      setFace(box, ...(st === 'turn' && moving ? FEEL.idle : FEEL[st]), t, i);
+      show(box.zzz, st === 'turn' && !moving); box.z.forEach((node, n) => { const q = mod(t / 2.200 + n / 2, 1); at(node, 24 + q * 15, -34 - q * 20, 0, 0.6 + q * 0.6); fade(node, still ? 1 : Math.sin(q * Math.PI)); });
+      // 기계
+      at(one.rear.el, X.work, y, 0, K); at(front.el, X.work, y, st === 'fail' ? 3 : 0, K); fade(one.rear.lit, busy ? 0.7 + jolt(0.8, 0.3) : 0);
+      const spin = busy ? t : 0;
+      if (key === 'ui') {
+        front.paint.forEach((node, n) => { const h = 20 + n * 2 + (busy ? wave(t, 1.500, n / 3) * 3 : 0); A(node, 'd', `M-15.500 ${r2(-h)}Q-8 ${r2(-h - 3 - (busy ? wave(t, 0.9, n / 3) * 3 : 0))} 0 ${r2(-h)}T15.500 ${r2(-h)}V-1H-15.500Z`); });
+        front.fizz.forEach((node, n) => { const q = mod(t / 1.300 + n / 3, 1); at(node, wave(t, 1, n / 3) * 5, -3 - q * 17); fade(node, busy ? 0.8 : 0); });
+        at(front.tool, busy ? wave(t, 1.700) * 30 : 0, 0); show(front.spray, busy); A(front.spray, 'fill', ['#f0708c', '#4f8ff7', '#ffc93c'][Math.floor(mod(t / 1.700, 3))]);
+      } else if (key === 'sv') {
+        at(front.cogA, 0, 0, spin * 100); at(front.cogB, 0, 0, -spin * 138 + 14); const q = mod(t, 0.9) / 0.9; at(front.tool, 0, busy && !still ? (q < 0.13 ? 9 : q < 0.5 ? lerp(9, -12, (q - 0.13) / 0.37) : lerp(-12, 9, ((q - 0.5) / 0.5) ** 3)) : -12);
+      } else if (key === 'ts') {
+        front.poke.forEach((node, n) => at(node, (n ? -1 : 1) * (busy ? Math.max(0, wave(t, 0.34, n / 2)) * 9 : -6), 0)); A(front.needle, 'transform', `rotate(${r2(busy ? wave(t, 0.5) * 34 + wave(t, 0.23) * 14 : -58)})`);
+        front.bead.forEach((node, n) => fade(node, busy && (still || mod(t * 1.400, 4) > n + 0.6) ? 1 : 0.22));
+      } else { at(front.cogA, 0, 0, spin * 90); const q = mod(t, 1.400) / 1.400; at(front.tool, 0, busy && !still ? (q < 0.15 ? 4 : -14 + 18 * Math.max(0, Math.cos(q * TAU)) ** 6) : -12); at(front.page, 0, busy ? -mod(t, 2.800) * 5 + 8 : 10); }
+      A(front.lamp, 'fill', LAMP[moving && a.place === 'work' ? 'idle' : ['report', 'check', 'out'].includes(a.place) ? 'idle' : st]);
+      show(front.ray, st === 'ask'); at(front.ray, 0, 0, 0, still ? 1 : Math.cos(t * 4), 1); fade(front.lamp, st === 'fail' && !still && mod(t, 0.7) > 0.4 ? 0.3 : 1);
+      show(front.spark, st === 'fail'); front.sp.forEach((node, n) => { const q = mod(t * 1.700 + n / 4, 1); at(node, -20 + n * 14 + (n - 1.500) * q * 26, -64 - q * 30 + q * q * 40, 0, 1.200 - q * 0.6); fade(node, 1 - q); });
+      one.fumes(st === 'fail' || (busy && key === 'sv'), t, X.work + (key === 'sv' && st !== 'fail' ? 45 : 0) * K, y - 108 * K, st === 'fail' ? { rise: 50 * K, strong: 0.85, drift: 22 } : { rise: 34 * K, strong: 0.5 });
+      // 차단기: 차례가 아니면 내려와 있다
+      const shut = a.place === 'wait'; at(one.bar.el, X.wait + (narrow ? 42 : 72), y, 0, narrow ? 0.62 : 1);
+      A(one.bar.arm, 'transform', `rotate(${shut ? 0 : 82})`); A(one.bar.stop, 'fill', shut ? '#ff4d4d' : '#4fbf4a'); fade(one.bar.stop, shut && !still && mod(t, 1) > 0.6 ? 0.35 : 1);
+      // 트럭
+      at(truck.el, X.out, y, 0, narrow ? 0.43 : 1); at(truck.body, 0, onTruck ? jolt(0.16, 0.9) : 0); one.puffs(onTruck && !still, t, X.out - (narrow ? 24 : 58), y + (narrow ? 6 : 14), { rise: 14, drift: -26, strong: 0.6, every: 1.100 });
+      one.says(st, t, age, narrow ? 50 : X.work + 152, y - (narrow ? 12 : 26), narrow ? 0.62 : 0.9, still);
+      one.set(a);
+      const checking = a.place === 'check' && k >= 1; show(gate.beam[i], checking); if (checking) A(gate.scan[i], 'y', r2(y - (0.5 + 0.5 * (still ? 0 : wave(t, 1.300, i * 0.2))) * 46 * K));
+      if (desk.flap) at(desk.flap[i], a.from === 'owner' && moving && k < 0.4 ? 7 : 0, 0);
+    });
+    // 검사 로봇은 검사할 상자가 있는 줄로 옮겨 다닌다
+    const due = v.ags.filter((a) => a.place === 'check').map((a) => a.i);
+    const spot = (n) => (due.length ? lanes[due[mod(n, due.length)]] : lanes[0]); const turn = still ? 0 : t / 1.600; const q = ease(clamp((mod(turn, 1) - 0.6) / 0.4));
+    const eyeY = lerp(spot(Math.floor(turn)), spot(Math.floor(turn) + 1), due.length ? q : 0) - 88 * K;
+    at(gate.eye, X.check, eyeY + (due.length ? 0 : wave(t, 3) * 2), 0, K * 0.92); at(gate.iris, due.length ? wave(t, 0.9) * 5 : wave(t, 4) * 4, -4 + (due.length ? 4 : 0));
+    const own = v.owner.st; const pull = own === 'work' && !still ? wave(t, 1) : 0;
+    at(boss.el, narrow ? 31 : 78, (narrow ? 50 : 196) + (own === 'done' && !still ? -Math.abs(wave(t, 0.8)) * 7 : wave(t, 3)), wave(t, 3) * 1.500, narrow ? 0.56 : 1.05);
+    setFace(boss, ...FEEL[own], t, 5); A(boss.bulb, 'fill', LAMP[own] ?? '#7c8796'); fade(boss.bulb, 0.6 + 0.4 * wave(t, 1)); show(boss.arm, !narrow);
+    A(boss.arm, 'd', own === 'done' || own === 'ask' ? `M28 2Q46-10 44 ${r2(-40 + wave(t, 0.6) * 5)}` : `M28 2Q50 12 58 ${r2(-10 + pull * 14)}`);
+    A(boss.beat, 'd', `M-9 4h5l2-${r2(4 + 2 * wave(t, 0.8))} 3 7 2-4h6`);
+    setOwner(v.owner); setCheck(v.vf);
+    party(v.endAge, v.ended && !still);
+  } };
+}
+
+// ── 3. 식당 주방 ──
+const MEAL = { // 담당마다 만드는 요리가 다르다. 접시 위에 올라간 모습
+  ui: '<rect x="-21" y="-17" width="42" height="17" rx="4" fill="#ffb3c4"/><path d="M-21-15q5 9 10 1 5 8 11 0 5 8 10-1 6 8 11 0V-17a4 4 0 00-4-4H-17a4 4 0 00-4 4Z" fill="#fff"/><circle cy="-25" r="5" fill="#e5384f"/>',
+  sv: '<path d="M-24 0Q-22-19 0-20 22-19 24 0Z" fill="#f2c063"/><g fill="#e8663f"><circle cx="-9" cy="-10" r="4"/><circle cx="9" cy="-7" r="4"/><circle cx="1" cy="-15" r="3.500"/></g><g fill="#5fae4b"><circle cx="-1" cy="-7" r="3"/><circle cx="13" cy="-13" r="2.600"/><circle cx="-15" cy="-5" r="2.600"/></g>',
+  ts: '<path d="M-24 0Q-26-14-12-14-10-24 2-19 16-24 17-12 27-9 24 0Z" fill="#78c25a"/><g fill="#ff8f3c"><circle cx="-9" cy="-7" r="4.500"/><circle cx="6" cy="-12" r="4.500"/><circle cx="13" cy="-4" r="4"/></g><circle cx="-1" cy="-4" r="4" fill="#e5484d"/>',
+  dc: '<path d="M-25-16H25Q23 2 0 2-23 2-25-16Z" fill="#fff" stroke="#cdd5dd"/><ellipse cy="-16" rx="25" ry="7" fill="#e79a3a"/><circle cx="-8" cy="-17" r="3" fill="#fff3c0"/><circle cx="6" cy="-15" r="3" fill="#7cc05e"/>',
+};
+const FLAME = '<path d="M-9 0Q-13-11-3-18-5-9 1-8 5-14 1-24 14-15 10 0Z" fill="#ff8a2b"/><path d="M-5 0Q-6-7 0-11 6-7 5 0Z" fill="#ffe066"/>';
+function kitchen(root, narrow) {
+  const [W, H] = narrow ? [400, 806] : [1200, 690];
+  const rows = narrow ? [208, 452, 696] : [505];
+  const S = narrow ? 1 : 1.22; const lift = narrow ? 50 : 54; const tall = narrow ? 84 : 88; const wide = narrow ? 180 : 158;
+  const seats = narrow ? { owner: [102, 0], vf: [298, 0], ui: [102, 1], sv: [298, 1], ts: [102, 2], dc: [298, 2] } : { owner: [118, 0], vf: [1080, 0], ui: [345, 0], sv: [517, 0], ts: [689, 0], dc: [861, 0] };
+  const tableAt = narrow ? 734 : 584; const rail = 40; const tile = narrow ? 34 : 46; const wallEnd = narrow ? 150 : 432;
+  const back = put(root, `<rect width="${W}" height="${H}" fill="var(--ki-floor)"/><rect width="${W}" height="${wallEnd}" fill="var(--ki-tile)"/><path d="${Array.from({ length: Math.ceil(wallEnd / tile * 2) }, (_, r) => Array.from({ length: Math.ceil(W / tile) + 1 }, (__, c) => ((r + c) % 7 === 0 || (r * 3 + c) % 11 === 0 ? `M${c * tile - (r % 2) * tile / 2 + 1.5} ${r * tile / 2 + 1.5}h${tile - 3}v${tile / 2 - 3}h${3 - tile}Z` : '')).join('')).join('')}" fill="var(--ki-tile2)"/>
+    <path d="${Array.from({ length: Math.ceil(wallEnd / tile * 2) }, (_, r) => `M0 ${r * tile / 2}H${W}`).join('')}" stroke="var(--ki-tile2)" stroke-width="1.500"/><rect y="${wallEnd - 8}" width="${W}" height="8" fill="var(--ki-steel2)"/>
+    ${narrow ? rows.map((y) => `<rect y="${y + 19}" width="${W}" height="6" rx="2" fill="var(--ki-steel)"/><rect y="${y + 25}" width="${W}" height="4" fill="var(--ki-steel2)"/>`).join('') + rows.slice(1).map((y) => `<rect y="${y - 206}" width="${W}" height="150" fill="var(--ki-tile)"/><path d="${Array.from({ length: 9 }, (_, r) => `M0 ${y - 206 + r * 17}H${W}`).join('')}" stroke="var(--ki-tile2)" stroke-width="1.500"/><path d="${Array.from({ length: 9 }, (_, r) => Array.from({ length: 13 }, (__, c) => ((r * 5 + c * 3 + y) % 13 === 0 ? `M${c * tile - (r % 2) * 17 + 1.5} ${y - 206 + r * 17 + 1.5}h31v14h-31Z` : '')).join('')).join('')}" fill="var(--ki-tile2)"/><rect y="${y - 62}" width="${W}" height="7" fill="var(--ki-steel2)"/>`).join('') : ''}
+    ${narrow ? '' : `<path d="M20 ${rail}H1180" stroke="var(--ki-rail)" stroke-width="7" stroke-linecap="round"/><path d="M20 ${rail - 2}H1180" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+    <rect x="262" y="196" width="684" height="9" rx="3" fill="var(--ki-steel)"/>${Array.from({ length: 27 }, (_, i) => { const x = 284 + i * 24.5; const c = ['#e07a7a', '#e0b45c', '#8fc47f', '#7aa7e0'][i % 4]; return i % 5 === 4 ? `<g fill="none" stroke="#f4f7f9" stroke-width="3"><path d="M${x - 9} 193h18M${x - 9} 188h18M${x - 9} 183h18M${x - 9} 178h18"/></g>` : `<rect x="${x - 8}" y="${176 - (i % 3) * 4}" width="16" height="${20 + (i % 3) * 4}" rx="3" fill="${c}"/><rect x="${x - 6}" y="${171 - (i % 3) * 4}" width="12" height="6" rx="2" fill="#f4f7f9"/>`; }).join('')}
+    <g transform="translate(30 178)"><path d="M0 0H172" stroke="var(--ki-rail)" stroke-width="6" stroke-linecap="round"/>${[['M0 0v44', '<circle cy="62" r="19" fill="#3c454c"/><circle cy="62" r="13" fill="#525d66"/>'], ['M0 0v36', '<ellipse cy="46" rx="10" ry="13" fill="none" stroke="#c9d2d8" stroke-width="3"/><path d="M0 34v25" stroke="#c9d2d8" stroke-width="2.500"/>'], ['M0 0v46', '<path d="M-9 44h18v24q-9 8-18 0z" fill="#c9d2d8"/>'], ['M0 0v40', '<circle cy="54" r="15" fill="#b5623b"/><circle cy="54" r="10" fill="#d3794d"/>'], ['M0 0v52', '<path d="M-10 52h20a10 11 0 01-20 0z" fill="#c9d2d8"/>']].map(([d, art], i) => `<g transform="translate(${18 + i * 34} 3)"><g data-r="hang*"><path d="${d}" stroke="#8a6a48" stroke-width="5"/>${art}</g></g>`).join('')}</g>
+    <g transform="translate(986 88)"><rect width="190" height="156" rx="8" fill="#8a5f3c"/><rect x="8" y="8" width="174" height="140" rx="3" fill="#27382f"/><text x="95" y="33" font-size="15" font-weight="700" text-anchor="middle" fill="#ffe9b0">오늘의 요리</text>${LEADS.map((one, i) => `<g transform="translate(22 ${57 + i * 25})"><circle cx="4" cy="-5" r="5" fill="${one.color}"/><text x="18" font-size="13.500" fill="#e8f0ea">${one.name}</text><path d="M66-4H118" stroke="#e8f0ea" stroke-opacity=".35" stroke-width="2" stroke-dasharray="2 5"/><path data-r="tick*" d="M126-6l6 6 11-13" fill="none" stroke="#8ff08a" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></g>`).join('')}</g>
+    <rect y="520" width="${W}" height="30" fill="var(--ki-steel2)"/><rect y="516" width="${W}" height="16" fill="var(--ki-steel)"/><path data-r="lane" d="M0 541H1200" stroke="var(--ki-steel)" stroke-width="3" stroke-dasharray="14 12"/>`}`);
+  const says = Object.fromEntries(LEADS.map(({ key }) => [key, bubble(root, key, ['work', 'sent', 'verify', 'done'])]));
+  const cooks = Object.entries(seats).map(([key, [x, row]]) => {
+    const base = rows[row]; const lead = LEADS.findIndex((one) => one.key === key);
+    const body = person(root, key, true);
+    body.propR.innerHTML = { ui: '<path d="M-7-14L7-14 1 16-1 16Z" fill="#fff" stroke="#c9d2dd"/><path d="M-7-14Q0-26 7-14Z" fill="#f0708c"/>', sv: '<path d="M0 0L14-16" stroke="#8a5a36" stroke-width="5" stroke-linecap="round"/><path d="M-9 13L3-2 9 5-2 16Z" fill="#c9d2d8"/>', ts: '<path d="M-2 4V-10" stroke="#5a3d28" stroke-width="7" stroke-linecap="round"/><path d="M-7 2H4V25Q-6 22-7 2Z" fill="#dfe6ec" stroke="#aab5bf"/>', dc: '<path d="M0 22V-16" stroke="#a8713f" stroke-width="5" stroke-linecap="round"/>', owner: '<rect x="-13" y="-24" width="26" height="27" rx="2" fill="#fff8e6" stroke="#d6c9a5"/><path d="M-8-17H8M-8-11H8M-8-5H3" stroke="#a9966a" stroke-width="2.200"/>', vf: '<path d="M0 0L-10-18" stroke="#c9d2d8" stroke-width="4" stroke-linecap="round"/><ellipse cx="-13" cy="-24" rx="6.500" ry="9" transform="rotate(-28 -13 -24)" fill="#dfe6ec" stroke="#aab5bf"/>' }[key];
+    const gearArt = {
+      ui: `<path d="M-10-3H10L6-9H-6Z" fill="#c9d2d8"/><ellipse cy="-9" rx="35" ry="5" fill="#e4eaef"/><g data-r="food"><rect x="-27" y="-28" width="54" height="19" rx="4" fill="#ffb3c4"/><rect x="-27" y="-19" width="54" height="4" fill="#fff" opacity=".8"/>${Array.from({ length: 6 }, (_, i) => `<g data-r="cream*"><circle cx="${-22.5 + i * 9}" cy="-29" r="5" fill="#fff" stroke="#f3d5dc"/>${i % 2 ? `<circle cx="${-22.5 + i * 9}" cy="-34" r="3.200" fill="#e5384f"/>` : ''}</g>`).join('')}</g>`,
+      sv: `<rect x="-26" y="-7" width="52" height="7" rx="2" fill="#4a545c"/><g data-r="fire"><g transform="translate(-13 -5) scale(.62)"><g data-r="fl*">${FLAME}</g></g><g transform="translate(0 -5) scale(.72)"><g data-r="fl*">${FLAME}</g></g><g transform="translate(13 -5) scale(.62)"><g data-r="fl*">${FLAME}</g></g></g><g data-r="food">${Array.from({ length: 7 }, (_, i) => `<rect data-r="toss*" x="-4" y="-4" width="8" height="8" rx="2.500" fill="${['#e8663f', '#5fae4b', '#f2c063'][i % 3]}"/>`).join('')}</g><g data-r="pan"><path d="M-35-28H35Q30-10 12-9H-12Q-30-10-35-28Z" fill="#30383f"/><path d="M-35-28H35" stroke="#59646d" stroke-width="4" stroke-linecap="round"/><path d="M-34-25L-58-33" stroke="#8a5a36" stroke-width="7" stroke-linecap="round"/></g>`,
+      ts: `<rect x="-42" y="-8" width="84" height="8" rx="3" fill="#cf9a62"/><path d="M-42-3h84" stroke="#a8743f" stroke-width="1.500"/><g data-r="food"><path data-r="carrot" d="M-30-9q0-13 13-13H2V-9Z" fill="#ff8f3c"/>${Array.from({ length: 5 }, (_, i) => `<ellipse data-r="cut*" cx="${9 + i * 7}" cy="-13" rx="3.500" ry="6" fill="#ffa65e" stroke="#e87722" stroke-width="1"/>`).join('')}<path d="M-29-16l-9-6m9 7l-11 0m11 2l-9 5" stroke="#5fae4b" stroke-width="3" stroke-linecap="round"/></g>`,
+      dc: `<rect x="-26" y="-7" width="52" height="7" rx="2" fill="#4a545c"/><g data-r="fire"><g transform="translate(-10 -4) scale(.5)"><g data-r="fl*">${FLAME}</g></g><g transform="translate(10 -4) scale(.5)"><g data-r="fl*">${FLAME}</g></g></g><path d="M-30-34H30V-12a5 5 0 01-5 5H-25a5 5 0 01-5-5Z" fill="#dc6a4e"/><path d="M-30-27H30" stroke="#fff" stroke-opacity=".35" stroke-width="4"/><path d="M-30-24h-8v8h8M30-24h8v8h-8" fill="none" stroke="#a94a33" stroke-width="4"/><ellipse cy="-34" rx="30" ry="6" fill="#a94a33"/><g data-r="food"><ellipse cy="-34" rx="26" ry="4.500" fill="#f0a94a"/><circle data-r="bub*" r="3" fill="#ffd98a"/><circle data-r="bub*" r="2.400" fill="#ffd98a"/><circle data-r="bub*" r="2.800" fill="#ffd98a"/></g>`,
+      owner: `<g transform="translate(${narrow ? 60 : 46} 0)"><path d="M-17-3a17 15 0 0134 0Z" fill="#f2c94c"/><rect x="-20" y="-4" width="40" height="4" rx="2" fill="#8a6a2a"/><circle data-r="knob" cy="-20" r="3.500" fill="#8a6a2a"/><g data-r="ring" stroke="#f2c94c" stroke-width="3" fill="none" stroke-linecap="round"><path d="M-22-19q-5-6-3-12M22-19q5-6 3-12"/></g></g><rect x="${narrow ? -78 : -66}" y="-9" width="38" height="9" rx="2" fill="#fff8e6" stroke="#d6c9a5"/>`, vf: '',
+    }[key];
+    const counter = put(root, `<rect x="${-wide / 2}" y="${8 - tall}" width="${wide}" height="${tall - 8}" rx="4" fill="var(--ki-front)"/><path d="M${-wide / 2} -6H${wide / 2}" stroke="var(--ki-front2)" stroke-width="12"/><rect x="${-wide / 2 - 5}" y="${-tall}" width="${wide + 10}" height="12" rx="3" fill="var(--ki-top)"/><rect x="${-wide / 2 - 5}" y="${8 - tall}" width="${wide + 10}" height="4" fill="#000" opacity=".15"/><g transform="translate(0 ${-tall}) scale(${S})">${gearArt}<g data-r="burn">${[-22, 0, 22].map((dx, i) => `<g transform="translate(${dx} -14) scale(${i === 1 ? 1.3 : 0.95})"><g data-r="blaze*">${FLAME}</g></g>`).join('')}</g></g>`);
+    at(counter.el, x, base);
+    return { key, x, row, base, lead, body, counter, steam: smoke(root, 4, '#ffffff', S * 0.9), soot: smoke(root, 7, '#4a4e55', S * 1.2), set: tag(counter.el, -wide / 2 + 2, 16 - tall, wide - 4, tall - 22, { owner: '오너', vf: '검증자' }[key] ?? LEADS[lead].name) };
+  });
+  // 손님(나)의 식탁
+  const mats = narrow ? [52, 151, 249, 348] : [252, 484, 716, 948]; const matY = narrow ? 780 : 652;
+  const table = put(root, `<rect y="${tableAt}" width="${W}" height="${H - tableAt}" fill="var(--ki-table)"/><rect y="${tableAt}" width="${W}" height="7" fill="var(--ki-table2)"/><path d="M0 ${tableAt + 14}H${W}" stroke="#d9776b" stroke-width="3" stroke-dasharray="${narrow ? '7 7' : '12 10'}"/>${mats.map((x) => `<g transform="translate(${x} ${matY}) scale(${narrow ? 0.52 : 1})"><ellipse rx="70" ry="22" fill="var(--ki-table2)"/><path d="M-84 8V-20M-89-20v9q5 5 10 0v-9M84 8V-4q5-10 0-18Z" stroke="#8d99a2" stroke-width="3" fill="none" stroke-linecap="round"/></g>`).join('')}${narrow ? '' : `<g transform="translate(62 636)"><rect x="-42" y="-22" width="84" height="34" rx="5" fill="#8a5f3c"/><text y="1" font-size="15" font-weight="700" text-anchor="middle" fill="#fff3d6">내 식탁</text><path d="M-24 12v14M24 12v14" stroke="#6d4a2d" stroke-width="5"/></g>`}`);
+  const T = narrow ? 0.66 : 1;
+  const tickets = LEADS.map(({ key, name, color }, i) => { const g = put(root, `<rect x="-7" y="-8" width="14" height="14" rx="3" fill="#5c6871"/><path d="M-30 3H30V80l-6-5-6 5-6-5-6 5-6-5-6 5-6-5-6 5-6-5-6 5Z" fill="#fffdf4" stroke="#d9d2bd"/><path d="M-30 3H30V21H-30Z" fill="${color}"/><text y="17" font-size="13" font-weight="700" text-anchor="middle" fill="#fff">${name}</text><path d="M-20 31H20M-20 39H8" stroke="#c9bfa2" stroke-width="3" stroke-linecap="round"/><g data-r="mark" transform="translate(-11 45) scale(1.600)"></g>`); return { ...g, i, was: '' }; });
+  const dishes = LEADS.map(({ key }) => put(root, `<ellipse cy="3" rx="40" ry="7" fill="#000" opacity=".16"/><ellipse cy="0" rx="38" ry="8" fill="#fff" stroke="#c6d0d8"/><ellipse cy="-1" rx="26" ry="4.500" fill="#e6ecf0"/><g data-r="meal" transform="translate(0 -2)">${MEAL[key]}</g><g data-r="lid"><path d="M-32-1A32 31 0 0132-1Z" fill="var(--ki-steel)" stroke="var(--ki-steel2)" stroke-width="1.500"/><path d="M-22-8A24 23 0 01-6-26" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/><circle cy="-35" r="4.500" fill="var(--ki-steel2)"/></g><g data-r="flag"><path d="M34 0V-46" stroke="#7a4a2a" stroke-width="3"/><path d="M34-46H66L58-36 66-26H34Z" fill="#e5484d"/><path d="M42-41l9 9m0-9l-9 9" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g><g data-r="shine"><g data-r="sp*">${star(8, '#ffc93c')}</g><g data-r="sp*">${star(6, '#ff8fa8')}</g><g data-r="sp*">${star(7, '#ffc93c')}</g></g>`));
+  const wisps = LEADS.map(() => smoke(root, 3, '#fff', T));
+  const party = confetti(root, W, H);
+  const route = (i, place) => { // 접시가 놓이는 자리와 그리로 가는 길목
+    const cook = cooks.find((one) => one.lead === i); const taster = cooks.find((one) => one.key === 'vf'); const low = narrow ? 18 : 532;
+    const here = [cook.x, cook.base - tall]; const pass = [cook.x, narrow ? cook.base + low : low]; const tray = [taster.x + (i - 1.5) * (narrow ? 42 : 40), taster.base - tall];
+    return { work: [here], report: [here, pass], check: narrow ? [pass, [200, pass[1]], [200, rows[0] + low], [tray[0], rows[0] + low], tray] : [pass, [tray[0], low], tray], out: narrow ? [tray, [tray[0], rows[0] + low], [200, rows[0] + low], [200, matY - 30], [mats[i], matY]] : [tray, [tray[0], low], [mats[i], low], [mats[i], matY]], back: narrow ? [tray, [tray[0], rows[0] + low], [200, rows[0] + low], [200, pass[1]], pass, here] : [tray, [tray[0], low], pass, here], again: narrow ? [here, pass, [200, pass[1]], [200, rows[0] + low], [tray[0], rows[0] + low], tray] : [here, pass, [tray[0], low], tray] }[place];
+  };
+  return { W, H, draw(v) {
+    const { t, still } = v;
+    back.hang?.forEach((node, i) => A(node, 'transform', `rotate(${r2(wave(t, 3.2, i * 0.17) * 3)})`));
+    back.tick?.forEach((node, i) => show(node, v.ags[i].st === 'done'));
+    if (back.lane) A(back.lane, 'stroke-dashoffset', r2(-t * (v.ags.some((a) => a.st === 'back' && a.k < 1) ? -44 : 26)));
+    for (const one of cooks) {
+      const { key, body, counter, lead, base, x } = one; const seat = { x, y: base - lift, s: S, t };
+      const w = (every, shift = 0) => (still ? 0 : wave(t, every, shift));
+      if (lead < 0) {
+        const { st } = key === 'owner' ? v.owner : v.vf; let pose;
+        if (key === 'owner') {
+          const hit = st === 'work' && !still && mod(t, 1.1) < 0.14;
+          pose = st === 'work' ? { ...seat, hL: [-24, -62 + w(1.1) * 4], hR: [38, -54 + (hit ? 5 : 0)], mouth: mod(t, 0.7) < 0.35 ? 'grin' : 'smile', look: 6, tilt: w(2.2) * 3 } : st === 'back' ? { ...seat, hR: [36, -88 + w(0.8) * 4], hL: [-18, -44], brow: 10, look: 6, mouth: 'flat' } : { ...seat, ...gesture(st, t, 4, still), ...(st === 'kids' && { hL: [-12, -47], hR: [12, -47], eyes: 'open', mouth: 'smile' }) };
+          at(counter.knob, 0, hit ? 2 : 0); show(counter.ring, hit);
+          body.propR.style.display = st === 'work' || st === 'done' ? '' : 'none';
+        } else {
+          const bite = mod(t, 2.2) / 2.2; const up = still ? 0 : clamp(Math.sin(bite * TAU) * 2.4);
+          pose = st === 'verify' ? { ...seat, hR: [lerp(30, 21, up), lerp(-46, -58, up)], hL: [-22, -46], eyes: up > 0.8 ? 'shut' : 'open', mouth: up > 0.3 ? 'oh' : 'flat', down: 2, look: 3, tilt: up * -4 } : st === 'back' ? { ...seat, hR: [33, -96 + w(0.7) * 5], hL: [-19, -44], brow: 12, mouth: 'sad', tilt: w(0.5) * 5 } : { ...seat, ...gesture(st, t, 5, still) };
+          body.propR.style.display = st === 'idle' ? 'none' : '';
+        }
+        body.pose(pose); show(counter.burn, false); one.set(st === undefined ? v.vf : key === 'owner' ? v.owner : v.vf); one.steam(false); one.soot(false);
+        continue;
+      }
+      const a = v.ags[lead]; const { st, k } = a; const busy = st === 'work' && k >= 1;
+      let pose = { ...seat, ...gesture(st === 'idle' ? 'idle' : st, t, lead, still) };
+      if (st === 'turn') pose = { ...seat, hL: [-10, -45], hR: [10, -48], mouth: 'flat', look: w(5) * 7, tilt: w(5) * 4, eyes: mod(t, 5) > 4 ? 'shut' : 'open', bob: Math.max(0, w(0.8)) * 1.5 };
+      if (busy) {
+        if (key === 'ui') { const q = still ? 5 : (mod(t, 5) / 4.4) * 6; const n = Math.min(5, Math.floor(q)); pose = { ...seat, hR: [-20 + n * 8.5 + 4, -84 + w(0.35) * 2], hL: [-32, -52], look: -4 + n * 1.7, down: 4, mouth: 'smile', tilt: -3 + n }; counter.cream.forEach((node, i) => show(node, q > i + 0.5)); }
+        if (key === 'sv') { const f = w(0.9); pose = { ...seat, hL: [-46, -66 - f * 5], hR: [36, -62 - w(0.45) * 5], look: 3, down: w(0.9, 0.3) * -2, brow: 6, mouth: f > 0.3 ? 'grin' : 'smile', bob: f * 2 }; at(counter.pan, 0, 0, f * 6); }
+        if (key === 'ts') { const q = still ? 0.5 : mod(t, 3.4) / 3.4; const chop = still ? 0 : Math.abs(wave(t, 0.36)); pose = { ...seat, hR: [lerp(10, 28, q), -70 - chop * 11], hL: [-20, -53], look: 3, down: 4, mouth: 'flat', brow: 4, bob: chop }; counter.cut.forEach((node, i) => show(node, q * 6 > i + 0.6)); }
+        if (key === 'dc') { const c = still ? 0 : t * 3; pose = { ...seat, hR: [12 + Math.cos(c) * 13, -84 + Math.sin(c) * 3], hL: [-30, -52], look: Math.cos(c) * 3, down: 3, tilt: Math.cos(c) * 3, eyes: mod(t, 6) > 4.6 ? 'happy' : 'open' }; counter.bub.forEach((node, i) => { const q = mod(t * 1.3 + i / 3, 1); at(node, -14 + i * 14 + w(2, i / 3) * 4, -34, 0, q * 1.5); fade(node, 1 - q); }); }
+        const raise = (narrow ? 16 : 12) / S; pose.hL = [pose.hL[0], pose.hL[1] + raise]; pose.hR = [pose.hR[0], pose.hR[1] + raise]; // 요리사가 선 높이에 맞춰 손을 도마와 냄비 위로 내린다
+      } else if (key === 'sv') at(counter.pan, 0, 0);
+      counter.toss?.forEach((node, i) => { const q = mod(t / 0.9 + i * 0.05, 1); const high = Math.sin(q * Math.PI) * (busy && !still ? 1 : 0); at(node, -18 + i * 7 + high * 9, -29 - high * (14 + (i % 3) * 7), busy ? q * 360 : i * 30); });
+      body.propR.style.display = busy || st === 'ask' ? '' : 'none';
+      body.pose(pose);
+      show(counter.food, ['work', 'ask', 'fail'].includes(st) && k >= 1);
+      if (counter.fire) { show(counter.fire, busy); counter.fl.forEach((node, i) => at(node, 0, 0, w(0.5, i / 3) * 6, 1, 1 + w(0.23, i * 0.3) * 0.25)); }
+      show(counter.burn, st === 'fail'); counter.blaze.forEach((node, i) => at(node, 0, 0, w(0.6, i / 3) * 9, 1, 1.1 + w(0.27, i * 0.37) * 0.3));
+      one.steam(busy && key !== 'ts' && key !== 'ui' && !still, t, x + 8, base - tall - 36 * S, { rise: 44 * S, strong: 0.45, drift: 14 }); one.soot(st === 'fail', t, x, base - tall - 30 * S, { rise: 78 * S, strong: 0.75, drift: 20 });
+      says[key](k < 1 ? 'idle' : st, t, a.age - a.tr, x - (narrow ? 54 : 0), base - (narrow ? 172 : 236), narrow ? 0.56 : 0.76, still);
+      one.set(a);
+      // 주문서
+      const ticket = tickets[lead]; const from = narrow ? [30 + lead * 48, 14] : [44 + lead * 50, rail]; const to = narrow ? [x + 65, base - 186] : [x, rail];
+      const gone = a.from === 'owner' ? (a.place === 'owner' ? 0 : ease(k)) : 1;
+      at(ticket.el, lerp(from[0], to[0], gone), lerp(from[1], to[1], gone), (gone > 0 && gone < 1 ? -14 * Math.sin(gone * Math.PI) : 0) + w(3.4, lead * 0.2) * 1.8, narrow ? 0.66 : 1.02);
+      if (ticket.was !== st) { ticket.was = st; ticket.mark.innerHTML = ICON[st]; ticket.mark.style.color = { idle: '#8c8674', turn: '#6f6a5c', work: '#1f6fd6', ask: '#d49000', verify: '#7d3fd0', sent: '#2d8a1e', done: '#2d8a1e', back: '#d2501a', fail: '#cc2936' }[st]; }
+      // 접시
+      const dish = dishes[lead]; const on = ['report', 'check', 'out'].includes(a.place) || (st === 'back' && k < 0.98); show(dish.el, on);
+      wisps[lead](on && a.place === 'out' && k >= 1 && !still, t, mats[lead], matY - 26 * T, { rise: 34 * T, strong: 0.5 });
+      if (on) {
+        const way = route(lead, st === 'back' ? 'back' : a.place === 'check' && a.from === 'work' ? 'again' : a.place); const go = st === 'sent' ? ease(clamp(k * 2.4)) : ease(k); const p = along(way, go);
+        const small = narrow ? 0.5 : 0.52; const big = narrow ? 0.62 : 0.86; const size = a.place === 'check' ? lerp(big, small, clamp(go * 3 - 2)) : a.place === 'out' ? lerp(small, narrow ? 0.86 : 1.2, go) : st === 'back' ? lerp(small, big, clamp(go * 3)) : big;
+        at(dish.el, p.x, p.y, 0, size);
+        const open = a.place === 'out' ? clamp((a.age - a.tr) / 0.6) : a.place === 'check' && k >= 1 ? 0.45 + 0.1 * w(2) : 0;
+        at(dish.lid, open * 26, -open * 46, open * 28); fade(dish.lid, a.place === 'out' ? 1 - clamp((a.age - a.tr - 0.4) / 0.5) : 1);
+        show(dish.flag, st === 'back'); show(dish.shine, a.place === 'out' && open >= 1);
+        dish.sp.forEach((node, i) => { const q = t * 1.1 + i * 2.1; at(node, Math.cos(q) * 42, -18 + Math.sin(q) * 15, t * 60, 0.6 + 0.4 * w(1, i / 3)); });
+      }
+    }
+    party(v.endAge, v.ended && !still);
+  } };
+}
+
+// ── 4. 기차 노선 ── 위에서 내려다본 노선도. 일하는 동안은 작업역 둘레의 순환선을 돈다
+const bend = (points, r) => points.map(([x, y], i) => { // 모퉁이를 둥글린 길
+  if (!i) return `M${x} ${y}`; if (i === points.length - 1) return `L${x} ${y}`;
+  const cut = ([px, py]) => { const d = Math.hypot(px - x, py - y); const q = Math.min(r, d / 2) / d; return `${r2(x + (px - x) * q)} ${r2(y + (py - y) * q)}`; };
+  return `L${cut(points[i - 1])}Q${x} ${y} ${cut(points[i + 1])}`;
+}).join('');
+function track(d) { // 길을 2px 마다 재어 두고, 거리로 자리와 방향을 찾는다
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d);
+  const len = path.getTotalLength(); const n = Math.ceil(len / 2); const dots = Array.from({ length: n + 1 }, (_, i) => { const p = path.getPointAtLength((i / n) * len); return [p.x, p.y]; });
+  const spot = (dist) => { const f = clamp(dist / len) * n; const i = Math.min(n - 1, Math.floor(f)); return [lerp(dots[i][0], dots[i + 1][0], f - i), lerp(dots[i][1], dots[i + 1][1], f - i)]; };
+  const near = (x, y) => { let best = 0; dots.forEach((p, i) => { if (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(dots[best][0] - x, dots[best][1] - y)) best = i; }); return (best / n) * len; };
+  return { d, len, spot, near };
+}
+const glide = (k, q = 0.07) => (k < q ? (k * k) / (2 * q * (1 - q)) : k > 1 - q ? 1 - (1 - k) ** 2 / (2 * q * (1 - q)) : (k - q / 2) / (1 - q));
+const TOWN = { // 순환선 안쪽의 작업역
+  ui: '<path d="M-27 26V-6H27V26Z" fill="var(--tr-house)"/><path d="M-32-5L0-24 32-5Z" fill="#f0708c"/><path d="M-19 0v26M-6 0v26M7 0v26M20 0v26" stroke="#fff" stroke-width="5" opacity=".8"/><rect x="-30" y="22" width="60" height="5" fill="#c9b8bd"/><g data-r="spin" transform="translate(0 -14)"><path d="M-9 3a10 8 0 1110 6q-4 0-2-4t-8-2Z" fill="#fff"/><circle cx="-3" cy="-1" r="1.800" fill="#4f8ff7"/><circle cx="3" cy="-3" r="1.800" fill="#ffc93c"/><circle cx="6" cy="2" r="1.800" fill="#e5484d"/></g>',
+  sv: `<path d="M-29 26Q-22 4-27-18H-9Q-14 4-7 26Z" fill="var(--tr-house)"/><path d="M-27-12h18" stroke="#22a79d" stroke-width="5"/><path d="M-6 26V2H29V26Z" fill="#8fa3b8"/><path data-r="lit*" d="M0 8h7v7H0zM11 8h7v7h-7z" fill="var(--tr-lit)"/><g transform="translate(17 -8)"><g data-r="spin">${gear(14, 8, '#22a79d', 'var(--tr-land)')}</g></g>`,
+  ts: '<path d="M-29 26V2H29V26Z" fill="var(--tr-house)"/><path d="M-32 3H32V-3H-32Z" fill="#6fae4e"/><path data-r="lit*" d="M-23 9h8v8h-8zM-11 9h8v8h-8z" fill="var(--tr-lit)"/><rect x="7" y="9" width="13" height="17" fill="#6d7f66"/><path d="M-6-27H6M-4-26V-17L-15-3H15L4-17V-26" fill="#e8fbff" stroke="#8fb3bd" stroke-width="2"/><path d="M-9-10H9L15-3H-15Z" fill="#8be06a"/><circle data-r="fizz*" r="2.200" fill="#d9ffc9"/><circle data-r="fizz*" r="1.800" fill="#d9ffc9"/>',
+  dc: '<path d="M-29 26V-2H29V26Z" fill="var(--tr-house)"/><path d="M-29 1H29" stroke="#e2a82b" stroke-width="6"/><path data-r="lit*" d="M-22 9h9v9h-9zM13 9h9v9h-9z" fill="var(--tr-lit)"/><path d="M-6 26V11a6 6 0 0112 0v15Z" fill="#7a5a3a"/><path d="M-23-23Q-11-29 0-21 11-29 23-23V-5Q11-11 0-3-11-11-23-5Z" fill="#fffaf0" stroke="#c9a45a" stroke-width="1.500"/><path d="M0-21V-3M-18-18l12 1M-18-12l12 1M6-17l12-1M6-11l12-1" stroke="#c9a45a" stroke-width="1.800"/><path data-r="page" fill="#fff3d6" stroke="#c9a45a" stroke-width="1"/>',
+};
+function trains(root, narrow) {
+  const [W, H] = narrow ? [400, 762] : [1200, 640];
+  const K = narrow ? 0.62 : 1; const gap = 35 * K; const r = narrow ? 42 : 48; const v0 = narrow ? 82 : 125;
+  const [left, right] = narrow ? [74, 334] : [388, 764];
+  const low = (i) => (narrow ? 222 + i * 116 : 134 + i * 152); // 순환선의 아래쪽 줄
+  const mid = (i) => 340 + (i - 1.5) * 46;
+  const lines = LEADS.map(({ key }, i) => {
+    const y = low(i); const E = left + r; const X = right - r;
+    const [dl, dr, db] = [50 - 13 * i, 389 - 13 * i, 744 - 13 * i];
+    const A1 = track(narrow ? bend([[dl, 24], [dl, y], [E, y]], 12) : bend([[26, mid(i)], [172, mid(i)], [172 + Math.abs(y - mid(i)), y], [E, y]], 26));
+    const loop = track(`M${E} ${y}H${X}A${r} ${r} 0 00${X} ${y - 2 * r}H${E}A${r} ${r} 0 00${E} ${y}`);
+    const B = track(narrow ? bend([[X, y], [dr, y], [dr, db], [118, db]], 12) : bend([[X, y], [792, y], [792 + Math.abs(y - mid(i)), mid(i)], [1184, mid(i)]], 26));
+    const g = { A: A1, loop, B, a: A1.len, L: loop.len, b: X - E, hub: narrow ? A1.near(dl, 112) : A1.near(126, mid(i)), wait: narrow ? A1.near(84, y) : A1.near(E - 34, y), top: (X - E) * 1.5 + Math.PI * r, report: narrow ? 46 : B.near(X + 74, y), check: narrow ? B.near(dr, 672) : B.near(1040, mid(i)), out: narrow ? B.near(142, db) : B.near(1168, mid(i)) };
+    // 이야기의 칸마다 어디서 어디까지 갈지 미리 정한다. 한 칸이 끝나는 자리에서 다음 칸이 이어진다
+    const rows = TALE[key]; let D = g.hub; let laps = 0; const exit = () => g.a + laps * g.L + g.b;
+    g.plan = rows.map(([from, st, place, tr], n) => {
+      const start = D;
+      if (st === 'work') {
+        if (rows[n - 1]?.[1] === 'work') return null;
+        let end = n; while (rows[end + 1]?.[1] === 'work') end += 1;
+        const dur = rows[end + 1][0] - from; const stop = rows[end + 1][1] === 'ask' ? g.top : g.b;
+        const n2 = Math.max(Math.ceil((D - g.a - stop + 1) / g.L), Math.round((D + v0 * dur - g.a - stop) / g.L));
+        laps = n2; D = g.a + n2 * g.L + stop;
+        return { from, dur, start, end: D, laps: Infinity, kind: glide };
+      }
+      if (st === 'ask') return { from, dur: 1, start, end: D, laps: Infinity, kind: ease };
+      const was = laps;
+      D = { owner: g.hub, wait: g.wait, work: st === 'back' ? exit() : g.a, report: exit() + g.report, check: exit() + g.check, out: exit() + g.out }[place];
+      return { from, dur: tr || 1, start, end: D, laps: was, kind: ease };
+    });
+    g.plan.forEach((one, n) => { if (!one) g.plan[n] = g.plan[n - 1]; });
+    g.at = (dist, n) => { if (dist < g.a) return A1.spot(dist); if (dist < g.a + n * g.L + g.b) return loop.spot(mod(dist - g.a, g.L)); return B.spot(dist - g.a - n * g.L - g.b); };
+    return g;
+  });
+  const tree = ([x, y, s = 1]) => `<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="4" cy="4" rx="15" ry="7" fill="#000" opacity=".18"/><rect x="-2.500" y="-6" width="5" height="10" fill="#8a6242"/><circle cy="-15" r="13" fill="var(--tr-tree)"/><circle cx="-4" cy="-19" r="7" fill="var(--tr-tree2)"/></g>`;
+  const house = (x, y, s, roof) => `<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="3" cy="13" rx="24" ry="6" fill="#000" opacity=".18"/><rect x="-18" y="-10" width="36" height="24" fill="var(--tr-house)"/><path d="M-23-9L0-27 23-9Z" fill="${roof}"/><rect x="-12" y="-4" width="9" height="9" fill="var(--tr-lit)"/><rect x="3" y="-3" width="9" height="17" fill="#8a6242"/></g>`;
+  const mill = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="4" cy="33" rx="26" ry="7" fill="#000" opacity=".18"/><path d="M-13 33L-8-14H8L13 33Z" fill="var(--tr-house)"/><path d="M-11-13a11 12 0 0122 0Z" fill="var(--tr-roof)"/><rect x="-4" y="18" width="8" height="15" fill="#8a6242"/><g transform="translate(0 -13)"><g data-r="mill">${[0, 90, 180, 270].map((a) => `<path transform="rotate(${a})" d="M0 0V-36H11V-9H0" fill="#fff" fill-opacity=".85" stroke="#a98d6f" stroke-width="2"/>`).join('')}<circle r="4" fill="#a98d6f"/></g></g></g>`;
+  const back = put(root, `<rect width="${W}" height="${H}" fill="var(--tr-land)"/>${narrow ? '<path d="M150 0Q170 60 290 64 380 70 400 130V0Z" fill="var(--tr-land2)"/><path d="M0 610Q120 580 210 640 260 700 170 762H0Z" fill="var(--tr-land2)"/>' : '<path d="M0 0H470Q430 90 300 110 120 130 0 220Z" fill="var(--tr-land2)"/><path d="M0 470Q140 440 250 540 330 610 300 640H0Z" fill="var(--tr-land3)"/><path d="M780 0H1200V210Q1060 170 960 110 880 60 780 0Z" fill="var(--tr-land2)"/><path d="M835 640Q860 540 1000 486 1130 462 1200 500V640Z" fill="var(--tr-land3)"/><path d="M905 640Q905 545 1010 515 1130 490 1200 540V640Z" fill="var(--tr-water)"/><path data-r="ripple*" d="M950 600q12-8 24 0t24 0 24 0" /><path data-r="ripple*" d="M1060 560q12-8 24 0t24 0"/><path data-r="ripple*" d="M1100 615q12-8 24 0t24 0 24 0"/>'}
+    ${(narrow ? [[292, 60, 0.8], [318, 44, 0.9], [270, 40, 0.7], [370, 92, 0.8], [20, 640, 0.9], [48, 662, 1.05], [78, 636, 0.85], [106, 664, 0.9], [262, 684, 0.8]] : [[196, 64], [228, 44, 0.85], [252, 78, 1.1], [300, 46, 0.9], [340, 78, 0.8], [186, 528, 0.9], [214, 566, 1.1], [262, 612, 1], [300, 626, 0.8], [822, 52, 1.1], [852, 78, 0.9], [884, 48, 1], [1144, 176, 1], [1174, 160, 1.1], [936, 66, 0.8], [866, 612, 1.1], [842, 632, 0.8], [900, 560, 0.9], [1120, 478, 0.9], [1150, 492, 1.05], [1046, 474, 0.8]]).map(tree).join('')}
+    ${narrow ? house(236, 58, 0.72, '#5f8fc4') + mill(346, 62, 0.8) : house(40, 604, 1, 'var(--tr-roof)') + house(148, 616, 0.9, '#5f8fc4') + mill(94, 560, 1.25)}
+    ${narrow ? '' : '<g data-r="boat"><path d="M-22 0H22L14 11H-14Z" fill="#c96f4a"/><path d="M0-2V-34L20-6Z" fill="#fff"/><path d="M-3-4V-28L-16-6Z" fill="#ffd7a8"/></g><g data-r="balloon"><ellipse rx="21" ry="24" fill="#f0708c"/><path d="M-7-23Q-14 0-6 23M7-23Q14 0 6 23" stroke="#fff" stroke-width="5" fill="none"/><path d="M-9 22L-5 34M9 22L5 34" stroke="#a98d6f" stroke-width="1.500"/><rect x="-6" y="33" width="12" height="9" rx="2" fill="#a8713f"/></g>'}`);
+  back.ripple?.forEach((node) => { node.setAttribute('fill', 'none'); node.setAttribute('stroke', 'var(--tr-water2)'); node.setAttribute('stroke-width', '3'); node.setAttribute('stroke-linecap', 'round'); });
+  // 역
+  const plat = (x, y, w, h, color) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${12 * K}" fill="var(--tr-plat)" stroke="${color}" stroke-width="${4 * K}"/>`;
+  put(root, narrow ? `${plat(3, 34, 55, 88, '#6a65dc')}${plat(341, 588, 56, 94, '#a96bff')}${plat(132, 694, 108, 60, '#4fae3c')}` : `${plat(28, 248, 116, 184, '#6a65dc')}${plat(958, 248, 98, 184, '#a96bff')}${plat(1084, 248, 108, 184, '#4fae3c')}`);
+  lines.forEach((g, i) => put(root, `<g fill="none" stroke-linejoin="round">${[['var(--tr-bed)', 17, ''], ['var(--tr-tie)', 12, `stroke-dasharray="${narrow ? '1.6 4' : '2.4 6'}"`], [LEADS[i].color, 4.5, '']].map(([color, w, dash]) => [g.A, g.loop, g.B].map((one) => `<path d="${one.d}" stroke="${color}" stroke-width="${r2(w * (narrow ? 0.66 : 1))}" ${dash}/>`).join('')).join('')}</g>`));
+  const cloud = put(root, Array.from({ length: narrow ? 2 : 4 }, () => '<g data-r="c*" fill="#000" opacity=".09"><ellipse rx="66" ry="24"/><ellipse cx="38" cy="-13" rx="42" ry="21"/></g>').join('')); // 지나가는 구름의 그림자. 글보다 아래에 깐다
+  const sign = (x, y, text, color, size = 13) => `<g transform="translate(${x} ${y})"><rect x="${-text.length * size * 0.5 - 9}" y="${-size * 0.78 - 3}" width="${text.length * size + 18}" height="${size + 11}" rx="7" fill="${color}"/><text y="${size * 0.42}" font-size="${size}" font-weight="700" text-anchor="middle" fill="#fff">${text}</text></g>`;
+  const inside = lines.map((g, i) => { const { key, name, color } = LEADS[i]; const cy = low(i) - r;
+    put(root, `<rect x="${left + 13 * K + 2}" y="${cy - r + 13 * K}" width="${right - left - 26 * K - 4}" height="${2 * (r - 13 * K)}" rx="${r - 13 * K}" fill="var(--tr-land2)"/>`);
+    const town = put(root, TOWN[key]); at(town.el, left + (narrow ? 52 : 68), cy + 1, 0, narrow ? 0.88 : 1.08);
+    const puff = smoke(root, 3, '#ffffff', 0.7);
+    return { town, puff, cy, says: bubble(root, key, ['work', 'sent', 'verify', 'done']), set: narrow ? tag(root, left + 86, cy - 30, 158, 60, name) : tag(root, left + 118, cy - 28, 218, 56, name), color }; });
+  // 신호등: 차례가 아니면 빨간불
+  const signals = lines.map((g, i) => { const s = put(root, '<rect x="-7" y="-15" width="14" height="28" rx="5" fill="#20262c" stroke="#8b95a0" stroke-width="1.500"/><circle data-r="red" cy="-7" r="4.500" fill="#ff4d4d"/><circle data-r="green" cy="5" r="4.500" fill="#5fe06a"/><circle data-r="halo" cy="-7" r="12" fill="#ff4d4d" opacity=".3"/>'); at(s.el, narrow ? 97 : left + r - 14, low(i) + (narrow ? 15 : 24), 0, narrow ? 0.72 : 1); return s; });
+  const cars = lines.map((g, i) => { const color = LEADS[i].color; const car = (head) => `<g data-r="car*">${head ? '<path d="M14-4L78-24V24L14 4Z" fill="#fff2b0" style="opacity:var(--beam)"/>' : ''}<rect x="-16" y="-9" width="33" height="20" rx="6" fill="#000" opacity=".25"/><rect x="-16" y="-10" width="32" height="20" rx="${head ? 8 : 5}" fill="${color}" stroke="#fff" stroke-width="2.200"/>${head ? '<path d="M5-6.500Q12-5 12 0T5 6.500Z" fill="#20303f"/><circle cx="-5" r="4.500" fill="#fff"/><circle data-r="funnel" cx="-5" r="2.600" fill="#59636e"/><circle cx="13" cy="-6" r="1.900" fill="#fff6c4"/><circle cx="13" cy="6" r="1.900" fill="#fff6c4"/>' : '<rect x="-11" y="-5" width="22" height="10" rx="2.500" fill="#fff" opacity=".88"/><path d="M-4-5v10M4-5v10" stroke="' + color + '" stroke-width="1.500"/>'}</g>`;
+    const train = put(root, car(false) + car(false) + car(true)); train.car.reverse(); // 0 번이 기관차
+    return { ...train, steam: put(root, Array.from({ length: 5 }, () => '<circle data-r="p*" r="5" fill="#fff"/>').join('')), soot: smoke(root, 6, '#4a4e55', K * 1.1), badge: put(root, '<circle data-r="ring" r="13" stroke-width="2.500" fill="#fff"/><g data-r="mark" transform="translate(-8.400 -8.400) scale(1.200)"></g>'), was: '' }; });
+  const beam = put(root, narrow ? '<rect data-r="scan" x="343" width="52" height="5" rx="2" fill="#d9b8ff"/><rect data-r="fog" x="343" y="592" width="52" height="86" fill="#a96bff" opacity=".2"/>' : '<rect data-r="scan" y="252" width="6" height="176" rx="3" fill="#d9b8ff"/><rect data-r="fog" x="962" y="252" width="90" height="176" fill="#a96bff" opacity=".2"/>');
+  put(root, narrow ? sign(62, 727, '종착역', '#3f9a2e', 13) : `${sign(86, 450, '오너역', '#5f5ad0')}${sign(1007, 450, '검증역', '#8a4fd6')}${sign(1138, 450, '종착역', '#3f9a2e')}`);
+  const flags = put(root, (narrow ? [[20, 712], [104, 712]] : [[1108, 240], [1150, 240]]).map(([x, y]) => `<g transform="translate(${x} ${y}) scale(${narrow ? 0.7 : 1})"><path d="M0 0V-40" stroke="#c9a45a" stroke-width="3"/><path data-r="flag*" fill="#4fae3c"/></g>`).join(''));
+  const boss = person(root, 'owner'); boss.propR.innerHTML = '<path d="M0 6V-26" stroke="#8a6242" stroke-width="3.500" stroke-linecap="round"/><path data-r="cloth" fill="#4fbf4a"/>'; const cloth = boss.el.querySelector('[data-r=cloth]');
+  const chief = person(root, 'vf'); chief.propR.innerHTML = GLASS;
+  const setOwner = narrow ? tag(root, 108, 74, 158, 46, '오너', 1) : tag(root, 12, 66, 176, 50, '오너', 1);
+  const setCheck = narrow ? tag(root, 122, 606, 170, 46, '검증자', 1) : tag(root, 850, 92, 184, 50, '검증자', 1);
+  const party = confetti(root, W, H);
+  return { W, H, draw(v) {
+    const { t, still } = v; const w = (every, shift = 0) => (still ? 0 : wave(t, every, shift));
+    at(back.mill, 0, 0, t * 38); cloud.c.forEach((node, i) => at(node, mod(i * (W / cloud.c.length) + t * 13, W + 260) - 130, (i * 0.27 + 0.12) * H, 0, narrow ? 0.7 : 1.2));
+    if (!narrow) { at(back.boat, 1062 + w(23) * 62, 578 + w(2.6) * 2, w(2.6, 0.2) * 4, Math.cos((t / 23) * TAU) > 0 ? 1 : -1, 1); at(back.balloon, 1108 + w(31) * 44, 52 + w(6) * 8, w(6, 0.2) * 3); back.ripple.forEach((node, i) => at(node, w(4, i / 3) * 9, 0)); }
+    flags.flag.forEach((node, i) => { const a = w(1, i / 2) * 4; A(node, 'd', `M1-40Q12 ${r2(-44 + a)} 20 ${r2(-39 - a)}T36 ${r2(-39 + a)}V${r2(-21 + a)}Q30 ${r2(-25 - a)} 20 ${r2(-21 - a)}T1-20Z`); });
+    lines.forEach((g, i) => {
+      const a = v.ags[i]; const { st, k, age } = a; const train = cars[i]; const home = inside[i];
+      let dist; let laps; let moving = k < 1 && a.from !== a.place;
+      if (v.story === null) {
+        const pass = g.a + g.b; laps = ['verify', 'done'].includes(st) ? 0 : Infinity;
+        dist = { work: () => g.a + (still ? g.b * 0.6 : 40 + i * g.L * 0.21 + age * v0), turn: () => lerp(g.hub, g.wait, ease(k)), ask: () => lerp(g.a + g.b + 20, g.a + g.top, still ? 1 : 1 - (1 - clamp(age / 1.8)) ** 2), verify: () => pass + lerp(g.report, g.check, ease(k)), done: () => pass + lerp(g.check, g.out, ease(k)), fail: () => g.a + lerp(-30, g.b * 0.6, still ? 1 : 1 - (1 - clamp(age / 0.9)) ** 2) }[st]();
+        if (st === 'ask' && age < 1.8 && !still) moving = true;
+      } else {
+        const leg = g.plan[a.n]; const q = still ? 1 : clamp((v.story - leg.from) / leg.dur); dist = lerp(leg.start, leg.end, leg.kind(q)); laps = leg.laps;
+        if (still && st === 'work') { dist = g.a + g.b * 0.6; laps = Infinity; }
+      }
+      moving ||= st === 'work';
+      const off = st === 'fail' ? clamp((age - 0.8) / 0.35) : 0;
+      let front = null;
+      train.car.forEach((node, n) => {
+        const d = dist - n * gap; const [x, y] = g.at(d, laps); const [x1, y1] = g.at(d - 4, laps); const [x2, y2] = g.at(d + 4, laps);
+        const turn = x1 === x2 && y1 === y2 ? (narrow && d > g.a + g.b ? 180 : 0) : Math.atan2(y2 - y1, x2 - x1) * 360 / TAU;
+        at(node, x + off * [10, -2, 3][n], y + off * [15, -9, 5][n] * K + (st === 'fail' && off < 1 ? w(0.09) * 2 : 0), turn + off * [31, -24, 14][n], K);
+        if (!n) front = [x + off * 10, y + off * 15 * K];
+      });
+      const puffing = moving && !still && st !== 'back'; show(train.steam.el, puffing);
+      if (puffing) train.steam.p.forEach((node, n) => { const q = mod(t * 0.9 + n / 5, 1); const [x, y] = g.at(dist - q * 52 * K - 5, laps); at(node, x + Math.sin(n * 3 + q * 4) * 4 * K, y - q * 20 * K, 0, K * (0.5 + q * 1.3)); fade(node, (1 - q) * 0.75); });
+      train.soot(st === 'fail' && off > 0, t, ...front, { rise: 44 * K, strong: 0.8, drift: 16 });
+      const badge = ['ask', 'turn', 'back', 'fail'].includes(st) && !(st === 'turn' && k < 1); show(train.badge.el, badge);
+      if (badge) {
+        const aside = narrow && (st === 'ask' || st === 'fail'); // 좁으면 위아래 줄과 이름표에 닿지 않게 기차 앞에 둔다
+        at(train.badge.el, front[0] + (aside ? (st === 'ask' ? -24 - Math.abs(w(1.1)) * 4 : 26) : 0), aside ? low(i) - (st === 'ask' ? 2 * r : 0) : front[1] + (st === 'fail' ? 27 : -25 - (st === 'ask' ? Math.abs(w(1.1)) * 6 : 0)) * (narrow ? 0.8 : 1), 0, narrow ? 0.72 : 1); if (train.was !== st) { train.was = st; train.badge.mark.innerHTML = ICON[st]; const ink = { ask: '#c98700', turn: '#5f6772', back: '#d2501a', fail: '#d0303b' }[st]; train.badge.mark.style.color = ink; A(train.badge.ring, 'stroke', ink); }
+      }
+      // 작업역
+      const busy = st === 'work'; const { town } = home; const loud = ['ask', 'turn', 'back', 'fail'].includes(st) && k >= (st === 'back' ? 0 : 1);
+      show(town.el, !loud); home.says(loud ? st : 'idle', t, st === 'turn' ? a.age - a.tr : age, left + (narrow ? 51 : 68), home.cy + (narrow ? 25 : 28), narrow ? 0.52 : 0.66, still);
+      town.lit?.forEach((node) => fade(node, busy ? 0.75 + 0.25 * w(0.9, i / 4) : 0.35));
+      if (town.spin) { if (LEADS[i].key === 'sv') at(town.spin, 0, 0, busy ? t * 80 : 0); else at(town.spin, 0, -14, busy ? w(1.4) * 14 : 0); }
+      town.fizz?.forEach((node, n) => { const q = mod(t / 1.4 + n / 2, 1); at(node, -3 + n * 6, -5 - q * 15); fade(node, busy ? 1 - q : 0); });
+      if (town.page) { const q = Math.cos(mod(t, 2.2) / 2.2 * Math.PI); show(town.page, busy && !still); A(town.page, 'd', `M0-21Q${r2(11 * q)} ${r2(-31 + 3 * Math.abs(q))} ${r2(22 * q)} ${r2(-24 - (1 - Math.abs(q)) * 7)}V${r2(-6 - (1 - Math.abs(q)) * 7)}Q${r2(11 * q)}-13 0-3Z`); }
+      home.puff(busy && LEADS[i].key === 'sv' && !still, t, left + (narrow ? 36 : 49), home.cy - 18 * (narrow ? 0.88 : 1.08), { rise: 17, strong: 0.7, drift: 7 });
+      home.set(a);
+      const red = a.place === 'owner' || a.place === 'wait'; fade(signals[i].red, red ? 1 : 0.18); fade(signals[i].green, red ? 0.18 : 1); show(signals[i].halo, st === 'turn' && !still && mod(t, 1) < 0.6);
+    });
+    const scanning = v.ags.some((a) => a.place === 'check' && a.k >= 1); show(beam.el, scanning); if (scanning) A(beam.scan, narrow ? 'y' : 'x', r2(narrow ? 632 + w(2.2) * 38 : 1004 + w(2.2) * 40));
+    const own = v.owner.st; const busy = own === 'work' || own === 'back';
+    boss.pose({ x: narrow ? 84 : 84, y: narrow ? 122 : 238, s: narrow ? 0.66 : 0.92, t, ...gesture(own, t, 4, still), ...(own === 'kids' && { hL: [-22, -30], hR: [22, -30], mouth: 'smile', eyes: 'open' }), ...(busy && { hR: [33 + w(0.8) * 7, -100], hL: [-24, -28], mouth: 'grin', look: 5 }) }); boss.propR.style.display = busy ? '' : 'none';
+    A(cloth, 'd', `M1-26Q12 ${r2(-31 + w(0.5) * 3)} 24-25V-9Q12 ${r2(-14 + w(0.5) * 3)} 1-9Z`); A(cloth, 'fill', own === 'back' ? '#e5484d' : '#4fbf4a');
+    const chk = v.vf.st; const c = t * 1.7;
+    chief.pose({ x: narrow ? 316 : 1066, y: narrow ? 684 : 236, s: narrow ? 0.64 : 0.92, t, ...gesture(chk, t, 5, still), ...(chk === 'verify' && { hL: [-20, -36], hR: [21 + (still ? 0 : Math.cos(c) * 8), -52 + (still ? 0 : Math.sin(c * 1.3) * 7)], mouth: 'flat', look: narrow ? 6 : -5, down: 3, brow: 7, sweat: false, lean: 0 }) }); chief.propR.style.display = chk === 'verify' ? '' : 'none';
+    setOwner(v.owner); setCheck(v.vf);
+    party(v.endAge, v.ended && !still);
+  } };
+}
+
+const SCENES = [
+  { id: 'office', name: '캐릭터 사무실', make: office, feel: '담당이 사람처럼 보여 정이 가고, 누가 바쁘고 누가 곤란한지 표정과 몸짓으로 바로 압니다.', fit: '홈이나 문제 화면 가운데처럼 넓은 자리에 어울립니다. 좁은 자리에서는 두 줄로 나눠 앉습니다.' },
+  { id: 'factory', name: '공장 컨베이어', make: factory, feel: '일감 상자가 왼쪽에서 오른쪽으로 흘러, 어디까지 갔는지 한눈에 보입니다. 기계가 도는 맛이 가장 큽니다.', fit: '문제 화면 위쪽의 넓은 띠나 오른쪽 패널에 두루 어울립니다.' },
+  { id: 'kitchen', name: '식당 주방', rec: true, make: kitchen, feel: '주문서를 받아 요리하고, 맛보기를 거쳐 내 식탁에 오릅니다. 불과 김이 올라 가장 북적이고, 끝났을 때 받는 기쁨이 큽니다.', fit: '홈이나 문제 화면 가운데의 넓은 자리에 어울립니다. 좁으면 세로로 길어집니다.' },
+  { id: 'trains', name: '기차 노선', rec: true, make: trains, feel: '배정이 기차가 되어 역에서 역으로 달립니다. 차분하게 계속 움직여서, 옆에 켜 두고 봐도 눈이 덜 피곤합니다.', fit: '오른쪽 패널처럼 좁은 자리에서 가장 또렷합니다. 넓은 자리에서도 잘 보입니다.' },
+];
+
+// ── 화면 ──
+const $ = (id) => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const look = { tab: 'office', size: 'wide', theme: 'dark', still: calm.matches, paused: false, speed: 1, pick: null, who: 'all' };
+let clock = 0; // 움직임의 시계
+let story = 0; // 이야기의 어디쯤인지
+let pickedAt = 0;
+let shots = [];
+
+function viewNow() {
+  const { still } = look;
+  const t = still ? 0.9 : clock;
+  const ags = LEADS.map(({ key }, i) => {
+    if (look.pick) {
+      const mine = look.who === 'all' || look.who === key;
+      const st = mine ? look.pick : 'work';
+      const [from, place, tr, line] = PICK[st]; const age = still ? 99 : clock - pickedAt;
+      return { key, i, st, line: mine ? line : PICK.work[3], from, place, tr, age, k: tr ? clamp(age / tr) : 1 };
+    }
+    const rows = TALE[key]; const n = last(rows, story); const [start, st, place, tr, line] = rows[n]; const age = still ? 99 : story - start;
+    return { key, i, st, line, place, from: n ? rows[n - 1][2] : place, tr, age, k: tr ? clamp(age / tr) : 1, n };
+  });
+  if (look.pick) {
+    const own = { ask: ['ask', '질문을 나에게 전함'], done: ['done', '결과를 나에게 보고함'], fail: ['ask', '어떻게 할지 나에게 물음'] }[look.pick] ?? ['kids', '넷에게 맡겨 둠'];
+    const check = { verify: ['verify', '규칙을 하나씩 확인 중'], done: ['done', '지적 없음'] }[look.pick] ?? ['idle', '검증할 것을 기다림'];
+    const all = look.who === 'all'; const age = clock - pickedAt;
+    return { t, still, ags, owner: look.pick === 'done' && !all ? { st: 'kids', line: '넷에게 맡겨 둠' } : { st: own[0], line: own[1] }, vf: { st: check[0], line: check[1] }, carry: 0, ended: look.pick === 'done' && all, endAge: age, story: null };
+  }
+  const own = OWNER[last(OWNER, story)]; const check = CHECKER[last(CHECKER, story)];
+  return { t, still, ags, owner: { st: own[1], line: own[2] }, vf: { st: check[1], line: check[2] }, carry: still ? 0 : clamp((story - 40) / 4.5), ended: story >= 64, endAge: story - 65, story };
+}
+function drawAll() {
+  const v = viewNow();
+  for (const shot of shots) shot.scene.draw(v);
+  const n = last(STEPS, story);
+  [...$('steps').children].forEach((node, i) => { const end = STEPS[i + 1]?.[0] ?? TOTAL; node.style.setProperty('--p', look.pick ? 0 : clamp((story - STEPS[i][0]) / (end - STEPS[i][0]))); node.setAttribute('aria-pressed', String(!look.pick && i === n)); });
+  const said = look.pick ? `<b>${WORD[look.pick]}</b> · ${look.who === 'all' ? '네 담당이 모두' : `${LEADS.find((one) => one.key === look.who).name}만`} 이 상태일 때의 모습입니다` : `<b>${STEPS[n][1]}</b> · ${STEPS[n][2]}`;
+  if ($('now').dataset.said !== said) { $('now').dataset.said = said; $('now').innerHTML = said; }
+}
+function build() {
+  const four = look.tab === 'four'; const narrow = four || look.size !== 'wide' || innerWidth < 760;
+  const list = four ? SCENES : SCENES.filter((one) => one.id === look.tab);
+  const stage = $('stage');
+  stage.className = `stage${four ? ' four' : ''}`;
+  stage.replaceChildren();
+  shots = list.map((one) => {
+    const figure = document.createElement('figure');
+    figure.className = `shot${narrow ? '' : ' wide'}`;
+    figure.innerHTML = `<svg class="pic" xmlns="${NS}" role="img" aria-label="${one.name} 시안"></svg><figcaption><b>${one.name}</b>${one.rec ? '<span class="rec">오너의 추천</span>' : ''}<p>${one.feel}</p><p>${one.fit}</p></figcaption>`;
+    const svg = figure.querySelector('svg');
+    if (!four && narrow && innerWidth >= 760) { // 오른쪽 패널에 들어간 모습
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      panel.innerHTML = '<div class="fake" aria-hidden="true"><i class="me"></i><i style="width:62%"></i><i style="width:74%"></i><i style="width:48%"></i><i class="me"></i><i style="width:68%"></i><i style="width:55%"></i><i class="put"></i></div>';
+      figure.style.width = `${look.size}px`;
+      panel.append(figure); stage.append(panel);
+    } else stage.append(figure);
+    const scene = one.make(svg, narrow);
+    svg.setAttribute('viewBox', `0 0 ${scene.W} ${scene.H}`);
+    figure.style.setProperty('--ratio', scene.W / scene.H);
+    return { scene };
+  });
+  drawAll();
+}
+// 단추 묶음. 고른 것 하나만 눌린 모양이 된다
+function choices(id, items, now, choose) {
+  const nodes = items.map(([value, html, title]) => { const node = document.createElement('button'); node.type = 'button'; node.innerHTML = html; if (title) node.title = title; node.dataset.v = value; node.onclick = () => { choose(value); refresh(); }; $(id).append(node); return node; });
+  marks.push(() => nodes.forEach((node) => node.setAttribute('aria-pressed', String(String(now()) === node.dataset.v))));
+}
+const marks = [];
+function refresh() {
+  document.documentElement.dataset.theme = look.theme;
+  $('sizes').hidden = look.tab === 'four';
+  $('whos').hidden = !look.pick;
+  $('pause').textContent = look.paused ? '▶ 움직이기' : '❚❚ 멈춤';
+  $('pause').setAttribute('aria-pressed', String(look.paused));
+  marks.forEach((mark) => mark());
+  drawAll();
+}
+const goTo = (at2) => { look.pick = null; story = at2; };
+choices('tabs', [...SCENES.map((one) => [one.id, one.name]), ['four', '넷 나란히']], () => look.tab, (v) => { look.tab = v; build(); });
+choices('sizes', [['wide', '넓게'], ['400', '오른쪽 패널', '오른쪽 패널의 처음 폭(400)'], ['300', '가장 좁게', '오른쪽 패널을 가장 좁혔을 때(300)']], () => look.size, (v) => { look.size = v; build(); });
+choices('looks', [['dark', '어두운 바탕'], ['light', '밝은 바탕']], () => look.theme, (v) => { look.theme = v; });
+choices('looks', [['true', '움직임 줄이기', '컴퓨터의 움직임 줄이기 설정을 켰을 때의 모습']], () => look.still, () => { look.still = !look.still; });
+choices('states', [['', '이야기로 보기'], ...Object.keys(PICK).map((st) => [st, icon(st) + WORD[st]])], () => look.pick ?? '', (v) => { look.pick = v || null; pickedAt = clock; });
+choices('whos', [['all', '모두'], ...LEADS.map((one) => [one.key, one.name])], () => look.who, (v) => { look.who = v; pickedAt = clock; });
+choices('speeds', [['0.5', '느리게'], ['1', '보통'], ['2', '빠르게']], () => look.speed, (v) => { look.speed = Number(v); });
+STEPS.forEach(([start, name]) => { const node = document.createElement('button'); node.type = 'button'; node.textContent = name; node.onclick = () => { goTo(start); refresh(); }; $('steps').append(node); });
+$('pause').onclick = () => { look.paused = !look.paused; refresh(); };
+calm.addEventListener('change', () => { look.still = calm.matches; refresh(); });
+let small = innerWidth < 760;
+addEventListener('resize', () => { if (small !== innerWidth < 760) { small = !small; build(); } });
+
+build();
+refresh();
+let before = performance.now();
+requestAnimationFrame(function tick(now) {
+  const dt = Math.min(0.1, (now - before) / 1000) * look.speed;
+  before = now;
+  if (!look.paused) { clock += dt; if (!look.pick) story = mod(story + dt, TOTAL); drawAll(); }
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>

@@ -14,7 +14,9 @@ export function Cleanup() {
   const [data, setData] = useState(null);
   const [asking, setAsking] = useState(false);
   const load = () => call('/cleanup').then(setData, (error) => problem(error.message));
-  useEffect(() => { load(); }, [state.issues]);
+  // 서버가 폴더 크기를 모두 재는 일이라, 문제가 열리고 닫히거나 실행이 시작되고 끝날 때만 다시 읽는다
+  const version = JSON.stringify([state.issues.map((issue) => issue.id), state.issues.some((issue) => issue.now?.since)]);
+  useEffect(() => { load(); }, [version]);
   const run = async () => {
     setAsking(false);
     const done = await act(() => call('/cleanup', { issues: data.issues.map((issue) => issue.id) }));

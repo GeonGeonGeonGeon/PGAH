@@ -7,6 +7,7 @@ import { useActions } from './actions.js';
 import { when } from './format.js';
 import { Icon } from './icons.jsx';
 import { dropMd, loadMdFiles, openPicker, pickMd, removeMd, useMdFiles } from './mdFiles.js';
+import { useNarrow } from './narrow.js';
 import { Top, copy } from './parts.jsx';
 import { Base, Rich } from './Rich.jsx';
 import { SidePanel } from './Sidebar.jsx';
@@ -23,6 +24,7 @@ export function MdReader() {
   const { list, picked } = useMdFiles();
   const [over, setOver] = useState(false);
   const scroll = useRef(null);
+  const narrow = useNarrow();
   const file = list.find((item) => item.id === picked);
   useEffect(() => { loadMdFiles(); }, []);
   useEffect(() => { scroll.current?.scrollTo(0, 0); }, [picked]);
@@ -36,7 +38,7 @@ export function MdReader() {
   return (
     <>
       <SidePanel label="열었던 md 파일">
-        <div className="drop" {...drop}>md 파일을 여기에 끌어다 놓기<Button size="sm" label="파일 열기" onClick={openPicker} /></div>
+        <div className="drop" {...drop}>{!narrow && 'md 파일을 여기에 끌어다 놓기'}<Button size="sm" label="파일 열기" onClick={openPicker} /></div>
         <div className="list">
           {list.length > 0 && <div className="group">열었던 파일</div>}
           {list.map((item) => (
@@ -60,7 +62,7 @@ export function MdReader() {
             <Base.Provider value={{ projectId: file.projectId ?? null, dir: file.path?.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '' }}>
               <div className="reader"><article><Rich level={1}>{file.text}</Rich></article><Contents key={file.id} text={file.text} scroll={scroll} /></div>
             </Base.Provider>
-          ) : <p className="quiet">왼쪽에 md 파일을 끌어다 놓거나 `파일 열기` 를 누르세요. 답변 속의 md 파일 이름을 눌러도 여기서 열립니다.</p>}
+          ) : <p className="quiet">{narrow ? '아래의 `목록` 에서 `파일 열기` 를 누르세요.' : '왼쪽에 md 파일을 끌어다 놓거나 `파일 열기` 를 누르세요.'} 답변 속의 md 파일 이름을 눌러도 여기서 열립니다.</p>}
         </div>
       </main>
     </>

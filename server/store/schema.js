@@ -151,4 +151,103 @@ CREATE TABLE verifications (
 );
 CREATE INDEX verifications_issue ON verifications(issue_id);
 ALTER TABLE reports ADD COLUMN verification_id INTEGER REFERENCES verifications(id);
+`,
+// 4 · 제거한 프로젝트. 목록에서만 빠지고 기록은 남는다
+`ALTER TABLE projects ADD COLUMN removed_at INTEGER;`,
+// 5 · limits 는 한도뿐 아니라 새 실행을 막는 바깥 환경을 모두 담는다. kind 는 까닭(limit·network·service·login), tries 는 잇따라 떨어진 시험의 수
+`
+ALTER TABLE limits ADD COLUMN kind TEXT NOT NULL DEFAULT 'limit';
+ALTER TABLE limits ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+`,
+// 6 · 밖에서 들어오도록 등록한 기기. hash 는 그 기기만 가진 열쇠의 해시다
+`
+CREATE TABLE devices (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL
+);
+`,
+// 7 · 파일 자리(core/seats.js). 놓은 자리도 누가 바꿨는지 가리는 데 써서 지우지 않는다. seat_waits 는 고치려다 막힌 파일이다.
+// 앞 버전이 시작한 배정의 훅은 자리를 받지 않으므로, 그 배정이 끝날 때까지는 맡은 경로를 통째로 쥔 것으로 둔다
+`
+CREATE TABLE seats (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  path TEXT NOT NULL, created_at INTEGER NOT NULL, released_at INTEGER
+);
+CREATE INDEX seats_project ON seats(project_id, released_at);
+CREATE INDEX seats_assignment ON seats(assignment_id, released_at);
+CREATE TABLE seat_waits (
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id), path TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (assignment_id, path)
+);
+INSERT INTO seats (project_id, assignment_id, path, created_at)
+  SELECT i.project_id, a.id, p.value, coalesce(a.started_at, a.created_at) FROM assignments a JOIN issues i ON i.id = a.issue_id, json_each(a.paths_json) p
+  WHERE a.read_only = 0 AND a.role IN ('lead', 'worker') AND (a.status IN ('running', 'waiting_children', 'waiting_answer', 'waiting_limit') OR (a.status = 'queued' AND a.started_at IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM runs r WHERE r.assignment_id = a.id AND r.status IN ('starting', 'running')));
+`,
+// 8 · 이 실행이 파일을 고칠 수 있었던 마지막 때. 사라진 실행의 ended_at 은 마지막 신호의 시각이라 그 뒤에 고친 것을 놓친다. 일한 시간은 ended_at 으로만 센다
+`ALTER TABLE runs ADD COLUMN closed_at INTEGER;`,
+// 9 · 셸 명령이 돌던 동안(works, 훅의 시계)과, 쥔 파일의 마지막 내용(seats.kept_*). 옆 배정의 명령이 그 파일을 바꾸면 되돌려 놓는다(core/keep.js).
+// kept_hash 가 비고 kept_at 이 있으면 없는 파일이다. 내용은 kept_run 의 실행 폴더에, 비었으면 보관본 창고에 있다.
+// edit_at 은 고치기 시작한 때, lost 는 그대로 둔 옆의 변경을 쥔 쪽에 알릴 것, unsure 는 그 변경을 했을 수도 있는 다른 배정들이다
+`
+CREATE TABLE works (
+  id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), call_id TEXT NOT NULL, effect TEXT NOT NULL,
+  since INTEGER NOT NULL, until INTEGER, UNIQUE (run_id, call_id)
+);
+ALTER TABLE seats ADD COLUMN kept_hash TEXT;
+ALTER TABLE seats ADD COLUMN kept_run INTEGER;
+ALTER TABLE seats ADD COLUMN kept_at INTEGER;
+ALTER TABLE seats ADD COLUMN edit_at INTEGER;
+ALTER TABLE seats ADD COLUMN lost_json TEXT;
+ALTER TABLE seats ADD COLUMN unsure_json TEXT;
+ALTER TABLE snapshots ADD COLUMN unsure_json TEXT;
+`,
+// 10 · 쥔 파일을 되돌리거나 그대로 둔 것을 그 배정에 알릴 것(core/keep.js 의 NOTES). 전하면 지운다. seats.lost_json 은 더 쓰지 않는다
+`
+CREATE TABLE seat_notes (
+  id INTEGER PRIMARY KEY, assignment_id INTEGER NOT NULL REFERENCES assignments(id), kind TEXT NOT NULL,
+  path TEXT NOT NULL, by_id INTEGER NOT NULL REFERENCES assignments(id), name TEXT
+);
+CREATE INDEX seat_notes_assignment ON seat_notes(assignment_id);
+INSERT INTO seat_notes (assignment_id, kind, path, by_id, name)
+  SELECT assignment_id, 'lost', path, json_extract(lost_json, '$.by'), json_extract(lost_json, '$.name') FROM seats WHERE released_at IS NULL AND json_extract(lost_json, '$.by') IS NOT NULL;
+`,
+// 11 · 사본 방식(core/workcopies.js). projects.copies 는 사용자가 켜는 스위치, carry 는 저장소가 무시해도 사본에 담을 경로다.
+// copy_id 가 비었으면 원본에서 한 일이다. snapshots.copy_id 는 그 사본에서 합쳐 넣은 변경, own 은 합치기 전 그 사본이 고친 것만의 앞뒤(core/landed.js).
+// copy_changes 는 실행이 사본에서 바꾼 파일이다. 합치기 전에는 문제의 변경이 아니라 snapshots 와 따로 적는다
+`
+ALTER TABLE projects ADD COLUMN copies INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN carry_json TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE copies (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  name TEXT NOT NULL, place TEXT, root TEXT, stage TEXT NOT NULL DEFAULT 'making', why TEXT, try_at INTEGER, bytes INTEGER, left_json TEXT,
+  merge_json TEXT, tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, merged_at INTEGER, removed_at INTEGER
+);
+CREATE INDEX copies_assignment ON copies(assignment_id);
+ALTER TABLE assignments ADD COLUMN copy_id INTEGER;
+ALTER TABLE runs ADD COLUMN copy_id INTEGER;
+ALTER TABLE seats ADD COLUMN copy_id INTEGER;
+ALTER TABLE snapshots ADD COLUMN copy_id INTEGER;
+ALTER TABLE snapshots ADD COLUMN own_json TEXT;
+CREATE TABLE copy_changes (
+  id INTEGER PRIMARY KEY, copy_id INTEGER NOT NULL REFERENCES copies(id), issue_id INTEGER NOT NULL REFERENCES issues(id),
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id), run_id INTEGER NOT NULL REFERENCES runs(id),
+  path TEXT NOT NULL, before_hash TEXT, after_hash TEXT, lost INTEGER NOT NULL DEFAULT 0,
+  outside INTEGER NOT NULL DEFAULT 0, unsure_json TEXT, undo_id INTEGER, created_at INTEGER NOT NULL,
+  UNIQUE (run_id, path)
+);
+CREATE INDEX copy_changes_copy ON copy_changes(copy_id);
+CREATE INDEX copy_changes_assignment ON copy_changes(assignment_id);
+`,
+// 12 · 화면이 보낸 새 요청과 말(api/ui.js 의 once). 응답이 끊겨 같은 것을 다시 보내면 처음의 답을 돌려준다. place 는 보낸 주소다
+`
+CREATE TABLE sends (
+  place TEXT NOT NULL, send_id TEXT NOT NULL, answer_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (place, send_id)
+);
+CREATE INDEX sends_created ON sends(created_at);
+`,
+// 13 · 보고할 때 이미 들은 알림인가(core/keep.js 의 markTold). 들은 것은 배정이 끝난 뒤에 다시 전하지 않는다
+`
+ALTER TABLE seat_notes ADD COLUMN told INTEGER;
 `];

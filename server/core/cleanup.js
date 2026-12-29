@@ -26,6 +26,9 @@ function plan(hub, ids = null) {
   const saved = [
     ...hub.store.all('SELECT issue_id, before_hash, after_hash FROM snapshots').flatMap((row) => [[row.issue_id, row.before_hash], [row.issue_id, row.after_hash]]),
     ...hub.store.all('SELECT issue_id, items_json FROM undos').flatMap((undo) => undo.items.flatMap((item) => [[undo.issue_id, item.from], [undo.issue_id, item.to]])),
+    ...hub.store.all('SELECT issue_id, before_hash, after_hash FROM copy_changes').flatMap((row) => [[row.issue_id, row.before_hash], [row.issue_id, row.after_hash]]),
+    ...hub.store.all('SELECT issue_id, own_json FROM snapshots WHERE own_json IS NOT NULL').flatMap((row) => row.own.flat().map((hash) => [row.issue_id, hash])),
+    ...hub.store.all('SELECT a.issue_id, c.merge_json FROM copies c JOIN assignments a ON a.id = c.assignment_id WHERE c.merge_json IS NOT NULL').flatMap((row) => Object.values(row.merge.own ?? {}).flat(2).map((hash) => [row.issue_id, hash])),
   ];
   const places = [
     ...onlyOld(attached, old).map(([hash, issueId]) => [hub.attachments.folder(hash), issueId]),
@@ -53,8 +56,8 @@ export function cleanupView(hub) {
   };
 }
 
-// 도는 중인 실행이 같은 내용을 방금 보관했을 수 있어, 아무것도 돌지 않을 때만 지운다. 업데이트도 이때를 기다린다
-export const isBusy = (hub) => Boolean(hub.store.one("SELECT id FROM runs WHERE status IN ('starting', 'running') LIMIT 1") ?? hub.store.one("SELECT id FROM tidies WHERE status = 'running' LIMIT 1"));
+// 도는 중인 실행이나 사본 합치기가 같은 내용을 방금 보관했을 수 있어, 아무것도 돌지 않을 때만 지운다. 업데이트도 이때를 기다린다
+export const isBusy = (hub) => Boolean(hub.store.one("SELECT id FROM runs WHERE status IN ('starting', 'running') LIMIT 1") ?? hub.store.one("SELECT id FROM tidies WHERE status = 'running' LIMIT 1") ?? hub.store.one("SELECT id FROM copies WHERE stage = 'merging' LIMIT 1"));
 
 // ids 는 화면에 보였던 문제. 그 사이 다시 연 문제는 빠진다
 export function cleanUp(hub, ids) {

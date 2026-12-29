@@ -3,8 +3,17 @@
 <html lang="ko" data-theme="dark" data-astryx-theme="neutral" writingsuggestions="false">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- interactive-widget: 안드로이드에서 화면 키보드가 열리면 화면이 그만큼 줄어든다. 아이폰은 narrow.js 가 맞춘다 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#1b1b1b" />
     <link rel="icon" href="/icon.svg" />
+    <!-- 휴대폰의 홈 화면에 앱처럼 추가할 때 쓴다. 쿠키를 함께 보내야 등록한 기기로 알아본다 -->
+    <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="PGAH" />
     <title>에이전트 허브</title>
   </head>
   <body>

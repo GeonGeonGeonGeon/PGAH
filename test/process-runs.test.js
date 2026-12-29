@@ -6,8 +6,8 @@ import path from 'node:path';
 import { makeLab, sleep, until } from './lab.js';
 import { OWNER } from './scripts.js';
 
-test('실행 도중 서버를 껐다 켜도 이어지고, 보고는 한 번만 도착한다', { timeout: 60_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4510, files: { 'src/a.js': 'a\n' }, script: `${OWNER}
+test('실행 도중 서버를 껐다 켜도 이어지고, 보고는 한 번만 도착한다', { timeout: 150_000 }, async (t) => {
+  const lab = await makeLab(t, { files: { 'src/a.js': 'a\n' }, script: `${OWNER}
 export async function lead(api) {
   api.say('시작');
   for (let i = 0; i < 20; i += 1) { await api.shell('echo ' + i); if (i === 5) await api.sleep(500); }
@@ -19,9 +19,9 @@ export async function lead(api) {
   await until(() => lab.db("SELECT count(*) AS n FROM events WHERE command LIKE 'echo%' AND kind = 'tool'")[0].n >= 3, '담당이 일을 시작');
   await lab.down();
   const before = lab.db("SELECT count(*) AS n FROM events WHERE kind = 'tool'")[0].n;
-  // 서버가 없는 동안 담당은 끝까지 가서 보고를 붙들고 기다린다
+  // 서버가 없는 동안 담당은 끝까지 가서 보고를 붙들고 기다린다. 명령마다 훅과 셸이 떠서, 전체 시험으로 바쁘면 30초를 넘긴다
   const out = path.join(lab.data, 'runs', '2', 'out.jsonl');
-  await until(() => fs.readFileSync(out, 'utf8').includes('mcp__hub__report'), '서버 없이 보고까지 감');
+  await until(() => fs.readFileSync(out, 'utf8').includes('mcp__hub__report'), '서버 없이 보고까지 감', 90_000);
   await sleep(500);
   assert.ok(!fs.existsSync(path.join(lab.data, 'runs', '2', 'exit.json')));
   await lab.up();
@@ -36,7 +36,7 @@ export async function lead(api) {
 });
 
 test('가짜 한도에 걸린 배정 3개가 충전 뒤 저절로 이어져 끝난다', { timeout: 60_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4511, script: `import fs from 'node:fs';
+  const lab = await makeLab(t, { script: `import fs from 'node:fs';
 const job = (to) => ({ to, goal: to, rules: ['R1'], paths: [to], readOnly: false, checks: [] });
 export async function owner(api) {
   const reports = [...api.prompt.matchAll(/\\[보고 #(\\d+)/g)].map((m) => Number(m[1]));
@@ -45,15 +45,13 @@ export async function owner(api) {
   await api.tool('propose_plan', { level: 'L3', reason: '여럿', text: '계획', assignments: ['가', '나', '다'].map(job) });
 }
 export async function lead(api) {
-  if (!/충전됐다/.test(api.prompt)) { api.say('하다가'); const file = process.env.HUB_FAKE_SCRIPT + '.reset'; if (!fs.existsSync(file)) fs.writeFileSync(file, String(Date.now() + 3000)); await api.sleep(200); api.limit(Number(fs.readFileSync(file, 'utf8'))); }
+  if (!/충전됐다/.test(api.prompt)) { api.say('하다가'); const file = process.env.HUB_FAKE_SCRIPT + '.reset'; if (!fs.existsSync(file)) fs.writeFileSync(file, String(Date.now() + 10_000)); await api.sleep(200); api.limit(Number(fs.readFileSync(file, 'utf8'))); }
   fs.appendFileSync(process.env.HUB_FAKE_SCRIPT + '.log', Date.now() + ' ' + api.session + '\\n');
   await api.tool('report', { result: 'done', summary: '이어서 끝냄', changedFiles: [], checks: [], unverified: [] });
 }` });
   await lab.setup({ 가: ['가'], 나: ['나'], 다: ['다'] });
   const id = await lab.ask('셋이 해 줘');
-  const approval = await until(async () => (await lab.view(id)).approvals[0], '계획 승인 요청');
-  await lab.waitFor(id, '오너', 'waiting_answer');
-  await lab.api(`/api/approvals/${approval.id}`, { approve: true });
+  // 위험이 없는 계획이라 승인을 기다리지 않고 셋이 바로 시작한다
   for (const name of ['가', '나', '다']) await lab.waitFor(id, name, 'waiting_limit');
   assert.ok((await lab.find(id, '가')).resetsAt > Date.now());
   await lab.waitFor(id, '오너', 'reported');

@@ -55,7 +55,7 @@ const picture = (rels, id) => `[그림 media/${path.posix.basename(rels.get(id)?
 
 // 문단이 있는 글(워드 본문, 슬라이드, 도형). 표의 칸은 ' | ' 로 잇는다
 function flow(xml, rels, ns) {
-  const pattern = new RegExp(`<${ns}:t(?:\\s[^>]*)?>([^<]*)</${ns}:t>|r:embed="([^"]+)"|<${ns}:(tab|br)\\b[^>]*/>|</${ns}:(tc|tr|p)>|<${ns}:tc\\b[^>]*>`, 'g');
+  const pattern = new RegExp(`<${ns}:t(?:\\s[^>]*)?>([^<]*)</${ns}:t>|r:embed="([^"]+)"|<${ns}:(tab|br)\\b[^>]*>|</${ns}:(tc|tr|p)>|<${ns}:tc\\b[^>]*>`, 'g');
   let out = '';
   let cell = 0;
   for (const [whole, text, embed, mark, close] of xml.matchAll(pattern)) {

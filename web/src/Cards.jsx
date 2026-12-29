@@ -8,6 +8,7 @@ import { LEAVE } from '../../server/shared/answers.js';
 import { call } from './api.js';
 import { PROVIDER, ROLES, chargeAt, modelName } from './format.js';
 import { ModelSelect } from './ModelPicker.jsx';
+import { isTouch } from './narrow.js';
 import { Rich } from './Rich.jsx';
 import { useHub } from './store.js';
 import { useStored, writeStored } from './stored.js';
@@ -26,7 +27,7 @@ function NoteForm({ label, placeholder, action, form, onSend, busy }) {
   return (
     <div className="form">
       <TextArea label={label} isLabelHidden hasAutoFocus rows={2} placeholder={placeholder} value={form.note} onChange={form.set}
-        onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && form.note.trim()) { event.preventDefault(); onSend(form.note); } if (event.key === 'Escape') { event.stopPropagation(); form.close(); } }} />
+        onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && form.note.trim() && !isTouch()) { event.preventDefault(); onSend(form.note); } if (event.key === 'Escape') { event.stopPropagation(); form.close(); } }} />
       <div className="acts" style={{ marginTop: 0 }}><Button size="sm" variant="primary" label={action} isDisabled={!form.note.trim() || busy} onClick={() => onSend(form.note)} /><Button size="sm" variant="ghost" label="그만두기" onClick={form.close} /></div>
     </div>
   );
@@ -64,7 +65,7 @@ function AgentCard({ issueId, projectId, approval }) {
       <div className="acts">
         <Button data-first size="sm" variant="primary" label="승인" isDisabled={busy} onClick={() => decide({ approve: true })} />
         {agents.length <= 2 ? agents.map((agent) => <Button key={agent.id} size="sm" label={`${agent.name}에게 맡기기`} isDisabled={busy} onClick={() => give(agent.name)} />)
-          : <Selector label="기존 담당에게 맡기기" isLabelHidden size="sm" variant="secondary" placeholder="기존 담당에게 맡기기" value={null} options={agents.map((agent) => ({ value: agent.name, label: agent.name }))} onChange={give} />}
+          : <Selector label="기존 담당에게 맡기기" presentation="adaptive" isLabelHidden size="sm" variant="secondary" placeholder="기존 담당에게 맡기기" value={null} options={agents.map((agent) => ({ value: agent.name, label: agent.name }))} onChange={give} />}
         <Button size="sm" label="고쳐서 승인" isDisabled={busy} onClick={() => setEdit({ name, area, paths: paths.join(', ') })} />
       </div>
     </Card>
@@ -90,12 +91,21 @@ function PlanCard({ issueId, approval }) {
 function DangerCard({ issueId, approval }) {
   const [busy, decide] = useDecide(issueId, approval);
   const form = useNote(`approval:${approval.id}`);
+  const canRemember = approval.body.canRemember === true; // 서버가 된다고 한 것만. 매번 물어야 하는 명령에는 오지 않는다
   return (
     <Card todo={`approval:${approval.id}`} by={approval.by} title="되돌리기 어려운 명령입니다">
       <pre className="code mono">{approval.body.command}</pre>
       <div style={{ marginTop: 7 }}>{approval.body.reason} 답할 때까지 {approval.by}만 기다립니다.</div>
       {form.note === null ? (
-        <div className="acts"><Button data-first size="sm" variant="primary" label="이번만 허용" isDisabled={busy} onClick={() => decide({ approve: true })} /><Button size="sm" label="거부" isDisabled={busy} onClick={() => decide({ approve: false })} /><Button size="sm" label="이유를 적고 거부" isDisabled={busy} onClick={form.open} /></div>
+        <>
+          {canRemember && <div className="quiet">계속 허용하면 이 문제에서는 같은 종류의 명령을 묻지 않고 실행합니다. 인터넷으로 내보내는 명령은 받는 곳까지 같을 때만입니다.</div>}
+          <div className="acts">
+            <Button data-first size="sm" variant="primary" label="이번만 허용" isDisabled={busy} onClick={() => decide({ approve: true })} />
+            {canRemember && <Button size="sm" label="이 문제에서는 계속 허용" isDisabled={busy} onClick={() => decide({ approve: true, remember: true })} />}
+            <Button size="sm" label="거부" isDisabled={busy} onClick={() => decide({ approve: false })} />
+            <Button size="sm" label="이유를 적고 거부" isDisabled={busy} onClick={form.open} />
+          </div>
+        </>
       ) : <NoteForm label="거부하는 이유" placeholder="왜 안 되는지, 대신 무엇을 할지 적어 주세요" action="거부하기" form={form} busy={busy} onSend={(note) => decide({ approve: false, note })} />}
     </Card>
   );
@@ -121,7 +131,7 @@ const APPROVAL = { agent: AgentCard, plan: PlanCard, split: PlanCard, danger: Da
 // ── 질문 ── 모두 고른 뒤 한 번에 보낸다. 고르던 답은 화면을 옮겨도 남는다
 const WRITE = 'write';
 function Question({ item, index, pick, onPick, isFirst }) {
-  const options = item.options.length ? [...item.options, LEAVE] : [LEAVE];
+  const options = [...new Set([...item.options, LEAVE])]; // 오너가 '알아서 판단' 을 선택지로 적기도 한다
   const written = pick?.[0] === WRITE;
   const move = (event) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -206,8 +216,11 @@ function LimitCard({ assignments }) {
   const at = Math.min(...held.map((item) => item.resetsAt ?? Infinity));
   const names = [...new Set(held.map((item) => PROVIDER[item.provider] ?? item.provider))].join(', ');
   const others = assignments.some((item) => item.mark === 'run' && item.status === 'running');
+  // 충전 시각을 모르면 크레딧을 다 쓴 것일 수 있어 할 일이 없다고 하지 않는다. 대화에 남는 안내(server/core/limits.js WAIT.limit.say)와 뜻을 맞춘다
+  const next = held.every((item) => item.resetsAt) ? '하실 일은 없습니다.'
+    : `${Number.isFinite(at) ? '일부는 ' : ''}언제 충전되는지 알 수 없습니다. 크레딧을 다 쓴 것이면 충전해 주세요. 충전되면 저절로 이어서 합니다.`;
   return (
-    <div className="box lim said"><b className="tone-lim">‖ 충전 뒤 이어서 진행{Number.isFinite(at) ? ` · ${chargeAt(at)}` : ''}</b><div>{names} 사용량이 다 찼습니다. 멈춘 자리를 저장했습니다. 하실 일은 없습니다.</div>{others && <div className="quiet">다른 AI 를 쓰는 일은 계속 진행합니다.</div>}</div>
+    <div className="box lim said"><b className="tone-lim">‖ 충전 뒤 이어서 진행{Number.isFinite(at) ? ` · ${chargeAt(at)}` : ''}</b><div>{names} 사용량이 다 찼습니다. 멈춘 자리를 저장했습니다. {next}</div>{others && <div className="quiet">다른 AI 를 쓰는 일은 계속 진행합니다.</div>}</div>
   );
 }
 

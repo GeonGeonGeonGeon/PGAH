@@ -5,14 +5,16 @@ import { levelOf, verifyChecks } from './evidence.js';
 import { addItem, openItems, settleItem } from './questions.js';
 import { compareFiles } from './changes.js';
 import { askLeftFindings, finishVerifier, verificationFor, verifyFirst } from './verify.js';
+import { beginLanding, heldBack } from './landing.js';
 
-// 보고하고 끝난 턴. 검증자의 것은 따로 받고, 오너의 것은 먼저 검증을 거친다
+// 보고하고 끝난 턴. 검증자의 것은 따로 받고, 오너의 것은 먼저 검증을 거친다. 사본에서 일한 담당의 것은 원본에 합친 뒤에 확정한다(landing.js)
 export function takeReport(hub, run, assignment) {
   if (assignment.role === 'verifier') finishVerifier(hub, run, assignment);
-  else if (assignment.role !== 'owner' || !verifyFirst(hub, run, assignment)) finalizeReport(hub, run, assignment);
+  else if (assignment.role === 'owner' ? !verifyFirst(hub, run, assignment) : !beginLanding(hub, run, assignment)) finalizeReport(hub, run, assignment, assignment.role === 'lead' && heldBack(hub, assignment).length ? { unmerged: { why: '막힘으로 보고해 합치지 않음' } } : {});
 }
 
-export function finalizeReport(hub, run, assignment) {
+// landed: 사본에서 한 일을 원본에 합쳤는지 { merged } 또는 { unmerged }
+export function finalizeReport(hub, run, assignment, landed = {}) {
   const body = run.report;
   const now = hub.now();
   for (const { id, by } of body.resolved ?? []) settleItem(hub, hub.store.get('questions', id), by, assignment.name);
@@ -29,7 +31,7 @@ export function finalizeReport(hub, run, assignment) {
   const checks = verifyChecks(hub, assignment, body.checks ?? []);
   const reportId = hub.store.insert('reports', {
     assignment_id: assignment.id, run_id: run.id, result: body.result, summary: body.summary, body, checks,
-    level: levelOf(hub, assignment, checks), files: compareFiles(hub, assignment, body.changedFiles ?? []),
+    level: levelOf(hub, assignment, checks), files: { ...compareFiles(hub, assignment, body.changedFiles ?? []), ...landed },
     open: openItems(hub, assignment.id).map((item) => item.id), verification_id: assignment.role === 'owner' ? verificationFor(hub, assignment.issue_id) : null, created_at: now,
   });
   move(hub, assignment.id, 'reported', { nudges: 0, reason: null, limit_at: null });

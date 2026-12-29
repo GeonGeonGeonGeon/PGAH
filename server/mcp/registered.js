@@ -1,22 +1,23 @@
 // 등록된 툴(use_tool). 실행은 CLI 옆의 다리(bridge.js)가 하고, 서버는 명령을 내주고 결과를 센다. 연속 2번 실패하면 끈다(7장).
 import { RuleError } from '../core/states.js';
 import { toolsFor } from '../core/tools.js';
+import { folderOf } from '../core/areas.js';
 import { splitCommand } from '../shared/argv.js';
 
 const MAX_FAILS = 2;
 
-export function beginTool({ hub, project }, { name, args }) {
+export function beginTool({ hub, me, project }, { name, args }) {
   const tool = toolsFor(hub, project.id).find((item) => item.name === name);
   if (!tool) {
     const off = hub.store.one('SELECT * FROM tools WHERE name = ? AND enabled = 0', name);
     throw new RuleError(off ? `'${name}' 툴은 꺼져 있습니다(${off.disabled_reason ?? '사용자가 끔'}). 다른 방법을 쓰세요` : `'${name}' 툴이 없습니다`);
   }
   const base = splitCommand(tool.command);
-  if (/\.(cmd|bat)$/i.test(base[0]) || /^(cmd|powershell|pwsh|bash|sh)(\.exe)?$/i.test(base[0].split(/[\\/]/).pop())) {
+  if (/\.(cmd|bat)$/i.test(base[0]) || /^(cmd|powershell|pwsh|bash|dash|zsh|sh)(\.exe)?$/i.test(base[0].split(/[\\/]/).pop())) {
     const bad = args.find((arg) => /[&|<>^%"'`$;\n]/.test(arg));
     if (bad) throw new RuleError(`셸로 도는 툴이라 인자에 특수 기호를 쓸 수 없습니다: ${bad}`);
   }
-  return { exec: { argv: [...base, ...args], cwd: project.path } };
+  return { exec: { argv: [...base, ...args], cwd: folderOf(hub, me) } };
 }
 
 const quote = (arg) => (/[\s"]/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);

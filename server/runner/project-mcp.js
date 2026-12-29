@@ -1,6 +1,7 @@
 // 실행에 붙일 MCP. 개인 전역 설정은 빼고 프로젝트 폴더 안의 것만 쓴다. 코드그래프는 색인이 있을 때만 붙인다(7장).
 import fs from 'node:fs';
 import path from 'node:path';
+import { inNpm } from './installed.js';
 
 const expand = (value) => {
   if (typeof value === 'string') return value.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, name, fallback) => process.env[name] ?? fallback ?? '');
@@ -9,8 +10,8 @@ const expand = (value) => {
 };
 
 function codegraph(cwd) {
-  const script = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@colbymchenry', 'codegraph', 'npm-shim.js');
-  if (!fs.existsSync(path.join(cwd, '.codegraph')) || !fs.existsSync(script)) return {};
+  const script = fs.existsSync(path.join(cwd, '.codegraph')) && inNpm('@colbymchenry/codegraph/npm-shim.js');
+  if (!script) return {};
   return { codegraph: { command: process.execPath, args: [script, 'serve', '--mcp'], env: { CODEGRAPH_MCP_TOOLS: 'explore,node,search,callers,callees,impact' } } };
 }
 

@@ -4,24 +4,27 @@ import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { call } from './api.js';
-import { EFFORT, chargeAt, when } from './format.js';
+import { EFFORT, chargeAt, paidText, unknown, when } from './format.js';
 import { LogLines } from './Messages.jsx';
-import { Level, Mark, Since } from './parts.jsx';
+import { Blocker, Level, Mark, Paid, Since, Total, useTotal } from './parts.jsx';
 import { Rich } from './Rich.jsx';
 import { act } from './store.js';
 
 function Node({ item, all, onDetail }) {
   const below = all.filter((other) => other.parentId === item.id);
   const stop = item.parentId && item.canStop;
-  const task = item.goal && ['reported', 'accepted'].includes(item.status) ? item.goal.split('\n')[0] : null;
+  const spent = useTotal(item.spent);
+  const task = item.goal?.split('\n')[0]; // 같은 담당이 여러 일을 함께 하면 이름만으로는 구별되지 않는다
   return (
     <>
       <div className={`node${stop ? ' stoppable' : ''}`}>
         <button type="button" className="open" onClick={() => onDetail(item.id)}>
           <Mark is={item.stall ? 'ask' : item.mark} /><span className="name">{item.name}</span>
-          <span className={`w${item.stall ? ' tone-ask' : ''}`} title={item.goal ?? undefined}>{item.stall ? '헛도는 것 같음' : task ? `${task} · ${item.line}` : item.resetsAt ? `${chargeAt(item.resetsAt)} 에 이어서` : item.line}<Since at={item.since} /></span>
+          <span className={`w${item.stall ? ' tone-ask' : item.mark === 'stop' ? ' tone-stop' : ''}${item.hold ? ' whole' : ''}${item.blocker ? ' below' : ''}`} title={(item.hold ? [item.line, item.goal].filter(Boolean).join('\n') : item.goal) ?? undefined}>{item.stall ? '헛도는 것 같음' : item.resetsAt ? `${chargeAt(item.resetsAt)} 에 이어서` : item.line}<Since at={item.since} /></span>
           <Level is={item.level} />
+          <span className="task"><span className="no">배정 #{item.id}</span>{spent && ' · '}<Total spent={item.spent} />{paidText(item.paid) && ' · '}<Paid paid={item.paid} />{task && ` · ${task}`}</span>
         </button>
+        {item.blocker && <Blocker of={item.blocker} />}
         {stop && <span className="halt"><Button size="sm" variant="ghost" label="중단" tooltip={`${item.name}만 멈춥니다`} onClick={() => act(() => call(`/assignments/${item.id}/stop`, {}))} /></span>}
       </div>
       {below.length > 0 && <div className="kids">{below.map((child) => <Node key={child.id} item={child} all={all} onDetail={onDetail} />)}</div>}
@@ -37,6 +40,7 @@ function Task({ data }) {
   const { card, rules, paths, checks } = data;
   return (
     <>
+      {data.blocker && <Part title="기다리는 까닭">{data.line}<Blocker of={data.blocker} /></Part>}
       {card ? <Part title="요청"><div style={{ whiteSpace: 'pre-wrap' }}>{card.request}</div></Part> : <Part title="맡은 일"><div style={{ whiteSpace: 'pre-wrap' }}>{data.goal}</div></Part>}
       {card?.level && <Part title="처리 단계">{card.level}{card.levelReason && ` · ${card.levelReason}`}</Part>}
       {card?.repro && <Part title="다시 일으키는 법">{Object.entries(REPRO).map(([key, name]) => card.repro[key] && <div key={key}><span className="quiet">{name}</span> {card.repro[key]}</div>)}</Part>}
@@ -65,6 +69,7 @@ function Reports({ reports }) {
     <div key={report.id} className="box" style={{ marginTop: 10 }}>
       <div className="acts" style={{ margin: '0 0 6px' }}><Level is={report.level} /><span className="small">{when(report.at)}</span></div>
       <Rich level={4}>{report.summary}</Rich>
+      {report.body.details && <Part title="자세한 내용"><Rich level={4}>{report.body.details}</Rich></Part>}
       {report.checks.map((check) => <div className="row" key={check.id}><Level is={check.level} /><div className="grow">{check.what ?? check.id}<div className="what">{check.command && <span className="mono">{check.command}</span>}{check.reason && ` · ${check.reason}`}</div></div></div>)}
       {report.body.unverified?.length > 0 && <Part title="미확인">{report.body.unverified.map((text) => <div key={text}>{text}</div>)}</Part>}
       {report.body.findings && <Judged {...report.body} />}
@@ -77,10 +82,11 @@ export function AssignmentDialog({ id, version, onClose }) {
   const [data, setData] = useState(null);
   const [log, setLog] = useState(null);
   const [tab, setTab] = useState('task');
+  const spent = useTotal(data?.spent);
   useEffect(() => { call(`/assignments/${id}`).then(setData, onClose); }, [id, version]);
   useEffect(() => { if (tab === 'log') call(`/assignments/${id}/log`).then(setLog, () => {}); }, [id, tab, version]);
   if (!data) return null;
-  const about = [data.statusLabel, data.model && [data.model.label, EFFORT[data.model.effort]].filter(Boolean).join(' · '), data.sendBacks > 0 && `되돌려 보냄 ${data.sendBacks}번`].filter(Boolean).join(' · ');
+  const about = [`배정 #${id}`, data.statusLabel, data.model && [data.model.label, EFFORT[data.model.effort]].filter(Boolean).join(' · '), spent, paidText(data.paid), data.paid && unknown(data.paid), data.sendBacks > 0 && `되돌려 보냄 ${data.sendBacks}번`].filter(Boolean).join(' · ');
   return (
     <Dialog isOpen onOpenChange={onClose} width={760} maxHeight="82dvh" aria-label={data.name}>
       <DialogHeader title={data.name} subtitle={about} onOpenChange={onClose} />

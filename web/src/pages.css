@@ -1,4 +1,4 @@
-/* 홈, 변경 보기, MD 리더, 설정, 첫 실행, 팔레트 */
+/* 홈, 변경 보기, MD 리더, 사용량, 설정,첫 실행, 팔레트 */
 .body { flex: 1; min-height: 0; padding: 20px 26px 40px; overflow-y: auto; outline: none; }
 .home { max-width: 1040px; margin: 0 auto; }
 .home .composer { margin: 0; padding: 14px 16px; }
@@ -10,7 +10,8 @@
 .card-line:hover, .card-line:focus { background: var(--color-overlay-hover); }
 .card-line b { flex: none; max-width: 42%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-line .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-line .r { flex: none; max-width: 38%; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-line .total { font-size: 13px; }
+.card-line .r { flex: 0 1 auto; min-width: 0; max-width: 38%; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .changes { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px; outline: none; }
 /* 파일 경로와 줄 수는 제목 줄과 목록에 이미 있다 */
@@ -28,12 +29,60 @@
 .mdlink:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; border-radius: 3px; }
 .mdlink code { color: inherit; }
 
+/* 사용량 화면(달러). 맨 위 줄의 .usage(한도)와는 다른 것이다 */
+.tokens { display: grid; gap: 16px; max-width: 1040px; margin: 0 auto; }
+.tokens p { margin: 0 0 6px; }
+.tokens .quiet p { color: inherit; font-size: inherit; }
+.tokens .sums { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.tokens .sums b { font-size: 24px; font-weight: 600; line-height: 1.3; }
+.tokens .sums .quiet { display: inline-block; }
+.tokens-chart .picked { font-variant-numeric: tabular-nums; }
+.tokens-chart .picked h2 { margin: 0 0 6px; }
+.tokens-chart .picked b { font-size: 20px; font-weight: 600; }
+.tokens-chart .plot { position: relative; height: 260px; margin: 22px 0 32px 58px; }
+.tokens-chart .tick { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.tokens-chart .tick span { position: absolute; right: 100%; top: -9px; padding-right: 8px; color: var(--sub); font-size: 11.5px; line-height: 17px; white-space: nowrap; }
+.tokens-chart .bars { position: absolute; inset: 0; display: flex; }
+.tokens-chart .bars button { all: unset; position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; border-radius: 4px 4px 0 0; cursor: default; }
+.tokens-chart .bars .on { background: var(--color-overlay-hover); }
+.tokens-chart .bars button:focus-visible { outline: 2px solid var(--color-info); outline-offset: -1px; }
+/* 아주 적게 쓴 날도 0 과 다르게 보인다 */
+.tokens-chart .bar { flex: none; width: 68%; max-width: 44px; min-height: 3px; border-radius: 3px 3px 0 0; background: var(--color-data-categorical-blue); }
+.tokens-chart .unknown { flex: none; color: var(--color-warning); font-size: 12px; font-weight: 700; line-height: 17px; }
+.tokens-chart .day { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); color: var(--sub); font-size: 11.5px; white-space: nowrap; }
+.tokens-chart .on .day { color: var(--color-text-primary); font-weight: 600; }
+/* 주별 합계(하루 단위에서만). 칸 너비는 그 주에 든 막대 수만큼이라 막대와 줄이 맞는다 */
+.tokens-chart .picked .of-week { margin-top: 4px; }
+.tokens-chart .picked .of-week b { font-size: inherit; }
+.tokens-chart .with-weeks { margin-bottom: 80px; }
+.tokens-chart .weeks { position: absolute; top: calc(100% + 30px); left: 0; right: 0; height: 40px; display: flex; color: var(--sub); font-size: 11.5px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.tokens-chart .week { position: relative; flex: 0 1 0; min-width: 0; white-space: nowrap; }
+.tokens-chart .week::before { content: ''; position: absolute; inset: 0 2px auto; border-top: 2px solid var(--line); }
+.tokens-chart .week span { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); }
+.tokens-chart .week i { font-style: normal; }
+/* 양 끝의 주는 좁을 수 있다. 한 줄 아래에 안쪽으로 적고 세로줄로 잇는다 */
+.tokens-chart .week.cut::before { height: 36px; border-left: 2px solid var(--line); }
+.tokens-chart .week.now::before { height: 36px; border-right: 2px solid var(--line); }
+.tokens-chart .week.cut span { top: 22px; left: 8px; transform: none; }
+.tokens-chart .week.now span { top: 22px; left: auto; right: 8px; transform: none; }
+.tokens-chart .week.on { color: var(--color-text-primary); font-weight: 600; }
+.tokens-chart .week.on::before { border-color: var(--color-data-categorical-blue); }
+.tokens-chart .none { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; text-align: center; pointer-events: none; }
+
 .settings { columns: 2 430px; column-gap: 16px; max-width: 1320px; margin: 0 auto; }
 .settings > * { break-inside: avoid; margin-bottom: 16px; }
+/* 프로젝트 줄 아래의 사본 방식. 경로가 길어도 칸을 넘지 않는다 */
+.copies { margin-bottom: 10px; padding: 2px 12px 8px; border-radius: 9px; background: var(--page); overflow-wrap: anywhere; }
+.copies p { margin: 4px 0; }
+.copies .fold { padding: 4px 0; }
+.copies .rows { max-height: min(420px, 60dvh); overflow-y: auto; }
+.copies .pick { padding: 5px 0; }
 .first { max-width: 680px; margin: 6vh auto 0; }
 .first h1 { margin: 2px 0 4px; font-size: 22px; font-weight: 600; }
 .first > p { margin: 0 0 18px; color: var(--sub); }
 .first .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.removed { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.removed .rows { max-height: 240px; overflow-y: auto; }
 .folders { height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
 
 .palette { display: flex; flex-direction: column; max-height: 66vh; }
@@ -44,4 +93,4 @@
 .palette .hit[aria-selected='true'] { background: var(--blue-soft); }
 .palette .foot { padding: 9px 16px; border-top: 1px solid var(--line); color: var(--sub); font-size: 12.5px; }
 .palette .q { padding: 12px 14px; border-bottom: 1px solid var(--line); }
-@media (max-width: 1250px) { .usage .more { display: none; } .reader { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }
+@media (max-width: 1250px) { .reader { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }

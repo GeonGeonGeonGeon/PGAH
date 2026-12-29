@@ -1,0 +1,101 @@
+/* 좁은 화면(휴대폰). 조건은 narrow.js 의 NARROW 와 같아야 한다. 마지막에 읽어 앞의 배치를 덮는다 */
+@media (width < 960px) {
+  /* 화면 키보드가 열리면 --view-height 가 줄어든다 */
+  .app { position: fixed; top: var(--view-top, 0); left: 0; right: 0; height: var(--view-height, 100dvh); min-width: 0; flex-direction: column; box-sizing: border-box; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+  html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  .chat, .body, .changes, .drawer, .drawer .list, .drawer .scroll { overscroll-behavior: contain; }
+  .line, .card-line, .tabs button, .mini { -webkit-touch-callout: none; user-select: none; }
+
+  /* 아래쪽 단추 줄 */
+  .tabs { order: 2; flex: none; z-index: 22; display: flex; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line); background: var(--page); }
+  .tabs button { all: unset; box-sizing: border-box; position: relative; flex: 1; min-width: 0; display: grid; justify-items: center; align-content: center; gap: 2px; height: 52px; color: var(--sub); font-size: 11px; line-height: 1.3; white-space: nowrap; cursor: pointer; }
+  .tabs button.on { color: var(--color-text-info); }
+  .tabs button:focus-visible { outline: 2px solid var(--color-info); outline-offset: -3px; border-radius: 8px; }
+  .tabs .count { position: absolute; top: 4px; left: calc(50% + 5px); min-width: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--color-warning); color: #1b1b1b; font-weight: 700; line-height: 16px; text-align: center; }
+  .keyboard .tabs, .keyboard .steps, .keyboard .restart-bar { display: none; }
+
+  /* 밀려 나오는 칸 */
+  .scrim { all: unset; position: absolute; inset: 0; z-index: 20; background: #000a; }
+  .drawer { position: absolute; top: 0; bottom: calc(53px + env(safe-area-inset-bottom, 0px)); z-index: 21; box-sizing: border-box; width: min(88%, 380px); padding-top: calc(env(safe-area-inset-top, 0px) + 12px); background: var(--page); box-shadow: var(--shadow-high); animation: drawer .16s ease-out; }
+  .keyboard .drawer { bottom: 0; }
+  .drawer.side { left: 0; }
+  .drawer.right { right: 0; --from: 24px; }
+  .drawer .line { min-height: 44px; }
+  .drawer .line.two { align-items: center; }
+  .drawer .line.two .mark { margin-top: 0; }
+  .drawer .mini { opacity: 1; width: 44px; height: 44px; }
+  @keyframes drawer { from { transform: translateX(var(--from, -24px)); opacity: 0; } }
+
+  /* 맨 위 줄: 첫 줄은 제목, 둘째 줄은 상태와 단추 */
+  .top { flex-wrap: wrap; gap: 6px 8px; min-height: 48px; padding: 8px 14px; }
+  .top h1 { flex: 1 1 calc(100% - 30px); font-size: 16px; }
+  .top .where { flex: 1 1 100%; max-width: 100%; }
+  .top .push { margin-left: auto; }
+  .top .usage { flex: 1 1 100%; justify-content: start; }
+  .steps { column-gap: 12px; padding: 7px 14px; }
+  .steps .points span:not(:last-child)::after { display: none; }
+
+  .chat { gap: 12px; padding: 12px 14px; }
+  .said { max-width: 100%; }
+  .mine { max-width: 88%; }
+  .center { max-width: 100%; }
+  .box { padding: 12px 13px; }
+  .opts { flex-direction: column; }
+  .opt { padding: 9px 13px; }
+  .composer { margin: 0 10px 8px; padding: 6px 8px; }
+  .composer .bar { gap: 6px; margin-top: 4px; }
+  .composer .bar .end { gap: 4px; }
+  .pics img { max-width: min(220px, 60vw); }
+
+  .body { padding: 14px 14px 28px; }
+  .home .composer { padding: 8px 10px; }
+  .home h2 { margin-top: 20px; }
+  /* 한 줄에 다 넣으면 거의 잘린다. 제목 아래에 나머지를 둔다 */
+  .home .card-line { flex-wrap: wrap; gap: 1px 8px; padding: 9px 8px; }
+  .card-line b { flex: 1 1 calc(100% - 30px); max-width: calc(100% - 22px); }
+  .card-line .t { flex: 1 1 auto; margin-left: 22px; font-size: 13px; }
+  .card-line .t:empty { display: none; }
+  .card-line .r { flex: 1 1 100%; max-width: 100%; margin-left: 22px; }
+  .card-line .total { margin-left: 22px; }
+  .held-line { display: flex; align-items: center; }
+  .held-line .card-line { flex: 1; min-width: 0; }
+
+  .changes { padding: 10px 8px; }
+  .remark { margin: 6px 4px; }
+  .settings { columns: auto; }
+  .row { flex-wrap: wrap; }
+  .row .grow { flex: 1 1 150px; }
+  .tokens .sums { gap: 10px; }
+  .tokens-chart dl { flex-wrap: wrap; gap: 8px 18px; }
+  .tokens-chart .plot { margin-left: 46px; }
+  /* 주별 합계끼리 겹치지 않게 줄인다. 끝나지 않은 주라는 말은 그래프 위아래에 있다 */
+  .tokens-chart .weeks { font-size: min(11.5px, 3.2vw); }
+  .tokens-chart .week i { display: none; }
+  .first { margin-top: 0; }
+  .palette { max-height: min(76dvh, calc(var(--view-height, 100dvh) - 40px)); }
+  .palette .hit { min-height: 44px; box-sizing: border-box; }
+  .palette .hit .end { display: none; }
+
+  .toasts { top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; left: 10px; right: 10px; width: auto; }
+  .at-changes ~ .toasts { bottom: auto; }
+  /* 화면을 많이 가리므로 새것 하나만, 짧게 보인다. 답할 것의 전체는 '열기' 로 본다 */
+  .toasts > :not(:last-child) { display: none; }
+  .toasts .need p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .notice { width: calc(100% - 20px); }
+}
+
+/* 손가락으로 쓰는 기기 */
+@media (pointer: coarse) {
+  /* 16px 보다 작으면 아이폰이 글 쓰는 칸을 누를 때 화면을 키운다 */
+  input, textarea { font-size: 16px !important; }
+  .mini { opacity: 1; }
+  .acts button, .composer .bar button, .top button, .row button { min-height: 36px; }
+  .tokens-chart .bars { touch-action: pan-y; }
+}
+
+/* 등록하지 않은 기기의 첫 화면 */
+.pair { display: grid; gap: 14px; max-width: 380px; margin: 6vh auto 0; }
+.pair h1 { margin: 0; font-size: 20px; font-weight: 600; }
+.pair p { margin: 0; }
+.device-code { display: grid; justify-items: center; gap: 4px; margin-top: 12px; padding: 14px; border: 1px solid var(--color-info); border-radius: 10px; background: var(--page); text-align: center; }
+.device-code b { font-size: 26px; letter-spacing: .12em; }

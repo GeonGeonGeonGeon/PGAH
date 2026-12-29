@@ -1,0 +1,78 @@
+/* 순환선 화면. 자리는 trains/rail.js 가 정하고, 줄이 옮겨 가는 시간은 trains/yard.js 의 MOVE_SECONDS 와 같다 */
+.at-trains-body { padding: 10px 20px 28px; scrollbar-gutter: stable; }
+.at-trains-body > .box { margin-bottom: 12px; }
+.at-trains-body > .box p { margin: 0; }
+.trains, .yards { position: relative; }
+
+/* 상태의 색. 상태 모양(trains/look.js 의 ICON)과 늘 함께 쓴다 */
+.st-work { --c: light-dark(#0060c0, #7fb0ff); }
+.st-turn { --c: light-dark(#555555, #c3c3c3); }
+.st-kids { --c: light-dark(#45607e, #a9c3df); }
+.st-ask { --c: light-dark(#8a5a00, #ffce2f); }
+.st-verify { --c: light-dark(#7434c4, #cda0ff); }
+.st-done { --c: light-dark(#17720a, #79cc60); }
+.st-fail { --c: light-dark(#bd2430, #ff8270); }
+.st-lim { --c: light-dark(#00635a, #7fd8c8); }
+/* 헛도는 일은 도는 중이어도 봐야 한다 */
+.train-row.need.st-work, .train-needs .st-work { --c: light-dark(#8a5a00, #ffce2f); }
+.st-cancel { --c: light-dark(#666666, #a5a5a5); }
+.sign { flex: none; width: 11px; height: 11px; color: var(--c); }
+
+/* 내가 볼 기차. 수가 바뀌어도 아래의 그림이 밀리지 않게 한 줄로 두고 옆으로 밀어 본다 */
+.train-needs { display: flex; align-items: center; gap: 10px; height: 38px; margin-bottom: 6px; font-size: 13px; white-space: nowrap; }
+.train-needs > div { display: flex; gap: 6px; min-width: 0; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+.train-needs button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-radius: 9px; background: var(--card); cursor: pointer; }
+.train-needs button:hover { background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+.train-needs button b { color: var(--c); font-weight: 600; }
+
+.yard { position: absolute; overflow: hidden; border-radius: 16px; transition: top .35s linear, height .35s linear; }
+.yard > canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.yard > header { position: absolute; left: 64px; right: 16px; top: 6px; height: 46px; display: flex; align-items: center; gap: 4px 14px; font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.yard > header > div { flex: 1; min-width: 0; }
+.yard h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 700; line-height: 1.3; }
+.yard > header > div span { color: var(--sub); }
+.yard > header ul { flex: none; display: flex; gap: 11px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
+.yard > header li { display: flex; align-items: center; gap: 3px; color: var(--c); font-variant-numeric: tabular-nums; }
+.yard .hidden-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.yard.slim > header { flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
+.yard.slim > header > div { flex: none; display: flex; align-items: baseline; gap: 8px; }
+.yard.slim > header ul { justify-content: flex-start; gap: 3px; }
+.yard.slim > header li { gap: 2px; margin-right: min(5px, 1.2cqw); }
+.yard.slim > header { right: 8px; }
+
+.train-row { position: absolute; box-sizing: border-box; padding: 1px 4px 0 5px; border: 1.5px solid transparent; border-radius: 8px; font-size: 12px; transition: top .35s linear, height .35s linear; }
+.train-row.need { border-color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+.still .yard, .still .train-row { transition: none; }
+.train-row button { all: unset; box-sizing: border-box; min-width: 0; border-radius: 4px; cursor: pointer; }
+.train-row .who { display: flex; align-items: baseline; gap: 8px; height: 19px; line-height: 19px; white-space: nowrap; }
+.train-row .who button { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 700; }
+.train-row .who button[aria-disabled=true] { cursor: default; }
+.train-row .who button:not([aria-disabled=true]):hover, .train-row .task:hover span, .train-row .more:hover { text-decoration: underline; }
+.train-row .who span { color: var(--sub); }
+.trains .task { display: flex; align-items: center; gap: 5px; width: 100%; height: 16px; line-height: 16px; white-space: nowrap; }
+.trains .task b { flex: none; color: var(--c); font-weight: 600; }
+.trains .task span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--sub); }
+.trains .task.more { color: var(--sub); }
+.train-needs button:focus-visible, .train-row button:focus-visible { outline: 2px solid var(--color-info); outline-offset: 1px; }
+
+.train-tip { position: fixed; z-index: 40; box-sizing: border-box; width: max-content; max-width: min(310px, calc(100vw - 12px)); padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-high); font-size: 13px; pointer-events: none; }
+.train-tip span { color: var(--sub); font-size: 12px; }
+.train-tip > div { margin-top: 5px; }
+.train-tip .task { height: auto; align-items: flex-start; line-height: 1.45; white-space: normal; }
+.train-tip .sign { margin-top: 4px; }
+
+/* 일이 없는 프로젝트 */
+.train-rest { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: var(--sub); font-size: 12px; white-space: nowrap; }
+.train-rest b { flex: none; font-weight: 600; }
+.train-rest ul { display: flex; gap: 16px; min-width: 0; margin: 0; padding: 4px; overflow-x: auto; list-style: none; scrollbar-width: none; border-radius: 6px; }
+.train-rest ul:focus-visible { outline: 2px solid var(--color-info); }
+.train-rest li { flex: none; color: var(--color-text-primary); }
+.train-rest li span { color: var(--sub); }
+.train-rest i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 3px; }
+
+@media (width < 960px) { .at-trains-body { padding: 8px 10px 20px; } }
+@media (pointer: coarse) {
+  .train-row .task { height: 26px; line-height: 26px; }
+  .train-needs { height: 44px; }
+  .train-needs button { height: 36px; }
+}

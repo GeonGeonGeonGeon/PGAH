@@ -2,7 +2,7 @@
 export const NONE = 'none';
 const DEFAULTS = {
   home: 'Alt+H', input: 'Alt+T', new: 'Alt+N', 'new-hub': 'Alt+J', 'next-todo': 'Alt+U', 'next-running': 'Alt+I', 'prev-running': 'Alt+Shift+I',
-  complete: 'Alt+E', changes: 'Alt+V', restart: 'Alt+B', palette: 'Alt+P',
+  complete: 'Alt+E', changes: 'Alt+V', restart: 'Alt+B', palette: 'Alt+P', 'add-project': 'Alt+O', trains: 'Alt+R',
 };
 
 // 다른 동작에 넘겨준 기본 키는 빠진다

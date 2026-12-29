@@ -32,8 +32,48 @@ test('Claude 한도·오류 가려내기', () => {
   assert.deepEqual(end("You've hit your limit", [rejected]).limit, { scope: 'sonnet', window: 'seven_day', resetsAt: 1798372800000 });
   assert.equal(end("There's an issue with the selected model (x). It may not exist").error.kind, 'fatal');
   assert.equal(end('No conversation found with session ID: x').error.kind, 'session');
-  assert.equal(end('API Error: 529 overloaded').error.kind, undefined);
+  assert.equal(end('API Error: 529 overloaded').error.kind, 'service');
   assert.deepEqual(claude.outcome({ lines: [line({ type: 'result', is_error: false, result: 'The rate limit reached text is fine' })], code: 0, stderr: '', now: NOW }), {});
+});
+
+// 글과 분류는 Claude Code 2.1.358 을 내 PC 의 가짜 서버로 돌려 받은 것이다. '기록' 은 이 PC 의 지난 대화에 남은 것, '안내' 는 CLI 안에 든 글이다
+test('Claude 가 바깥 환경 때문에 멈춘 것과 고쳐야 하는 오류를 나눈다', () => {
+  const end = ({ text, cause, status = null, extra = [] }) => claude.outcome({
+    lines: [...extra, cause && { type: 'assistant', error: cause, message: { model: '<synthetic>', content: [{ type: 'text', text }] } }, { type: 'result', subtype: 'success', is_error: true, api_error_status: status, result: text }].filter(Boolean).map(line), code: 1, stderr: '', now: NOW,
+  });
+  const kind = (item) => { const { limit, error } = end(item); return limit ? 'limit' : error.kind ?? null; };
+  const cases = [
+    ['network', { text: 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)', cause: 'server_error' }],
+    ['network', { text: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", cause: 'server_error' }],
+    ['service', { text: 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.', cause: 'server_error', status: 529 }],
+    ['service', { text: 'API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment.', cause: 'server_error', status: 500 }],
+    ['service', { text: 'API Error: Request rejected (429) · This request would exceed your rate limit', cause: 'rate_limit', status: 429 }],
+    ['login', { text: 'Not logged in · Please run /login', cause: 'authentication_failed' }],
+    ['login', { text: 'Invalid API key · Fix external API key', cause: 'authentication_failed', status: 401 }],
+    ['login', { text: 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again', cause: 'authentication_failed' }], // 기록
+    ['login', { text: 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again' }],
+    ['limit', { text: 'Credit balance is too low', cause: 'billing_error', status: 400 }],
+    ['limit', { text: 'Credit balance is too low' }],
+    ["limit", { text: "You're out of extra usage" }], ['limit', { text: "You're out of usage credits. Run /usage-credits to continue" }], ['limit', { text: "You've hit your monthly spend limit · /usage-credits to raise it" }], // 안내
+    ['fatal', { text: "There's an issue with the selected model (x). It may not exist or you may not have access to it.", cause: 'model_not_found', status: 404 }], // 기록
+    [null, { text: 'API Error: 400 something is malformed', cause: 'unknown', status: 400 }],
+  ];
+  for (const [wanted, item] of cases) assert.equal(kind(item), wanted, item.text);
+  // 처음 보는 글이어도 한도가 거절로 왔으면 한도다. 허용인데 429 면 잠깐 몰린 것이다
+  const event = (status) => [{ type: 'rate_limit_event', rate_limit_info: { status, rateLimitType: 'five_hour', resetsAt: 1798372800 } }];
+  assert.deepEqual(end({ text: '처음 보는 안내', cause: 'rate_limit', status: 429, extra: event('rejected') }), { limit: { scope: '*', window: 'five_hour', resetsAt: 1798372800000 } });
+  assert.equal(kind({ text: '처음 보는 안내', cause: 'rate_limit', status: 429, extra: event('allowed') }), 'service');
+  assert.equal(end({ text: "You're out of usage credits. Switch to another model" }).limit.scope, 'model');
+});
+
+test('CLI 가 까닭을 남기지 않고 끝났으면 사라진 것으로 본다', async () => {
+  for (const adapter of [claude, codex]) {
+    const end = async (code, stderr = '') => (await adapter.outcome({ lines: [], code, stderr, now: NOW })).error.kind ?? null;
+    assert.equal(await end(1), 'lost');
+    assert.equal(await end(0x40010004, '끄는 중'), 'lost', 'PC 를 끌 때');
+    assert.equal(await end(1, "error: unknown option '--x'"), null, '까닭을 적었으면 고쳐야 하는 오류다');
+  }
+  assert.equal((await codex.outcome({ lines: [], code: 1, stderr: 'Reading prompt from stdin...\n', now: NOW })).error.kind, 'lost');
 });
 
 test('Codex 출력 읽기', () => {
@@ -51,10 +91,36 @@ test('Codex 출력 읽기', () => {
   assert.equal(toml({ 'a b': [1, true, 'x"y'] }), '{"a b"=[1,true,"x\\"y"]}');
 });
 
+test('긴 호출은 뒤만 달라도 서명이 다르고, 내용이 같으면 서명도 같다', () => {
+  const long = `node -e "${'a;'.repeat(1000)}`;
+  const bash = (id, command) => claude.events(line({ type: 'assistant', message: { model: 'm', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }))[0];
+  const shell = (id, command, type = 'item.completed') => codex.events(line({ type, item: { id, type: 'command_execution', command, exit_code: 0, status: 'completed' } }))[0];
+  for (const call of [bash, shell]) {
+    const [one, same, other] = [call('1', `${long}1"`), call('2', `${long}1"`), call('3', `${long}2"`)].map((event) => event.signature);
+    assert.equal(one, same);
+    assert.notEqual(one, other);
+    assert.equal(one.slice(0, 600), other.slice(0, 600));
+    assert.ok(one.length < 700, '기록이 커지지 않게 자른다');
+  }
+  assert.equal(shell('1', long, 'item.started').signature, shell('1', long).signature, '시작과 끝은 같은 호출이다');
+  // Codex 의 수정에는 바뀐 내용이 없어 번호로 가린다
+  const edit = (id, type) => codex.events(line({ type, item: { id, type: 'file_change', changes: [{ path: 'a.js', kind: 'update' }], status: 'completed' } }))[0].signature;
+  assert.equal(edit('4', 'item.started'), edit('4', 'item.completed'));
+  assert.notEqual(edit('4', 'item.completed'), edit('5', 'item.completed'));
+});
+
 test('Codex 오류 가려내기', async () => {
   const end = (message) => codex.outcome({ lines: [line({ type: 'turn.failed', error: { message } })], code: 1, stderr: '', now: NOW });
   assert.equal((await end("The 'x' model is not supported when using Codex with a ChatGPT account.")).error.kind, 'fatal');
-  assert.equal((await end('stream disconnected before completion')).error.kind, undefined);
+  const kind = async (message) => { const { limit, error } = await end(message); return limit ? 'limit' : error.kind ?? null; };
+  // Codex 0.180 을 내 PC 의 가짜 서버로 돌려 받은 글
+  assert.equal(await kind('stream disconnected before completion'), 'network');
+  assert.equal(await kind('Reconnecting... waiting for network (Connection failed: error sending request)'), 'network');
+  assert.equal(await kind('stream disconnected before completion: Incomplete response returned, reason: content_filter'), null, '내용 때문에 끊긴 것은 기다려도 같다');
+  for (const text of ['unexpected status 503 Service Unavailable: unavailable, url: http://x', 'Selected model is at capacity. Please try a different model.', 'We’re currently experiencing high demand, which may cause temporary errors.', 'exceeded retry limit, last status: 429 Too Many Requests. Try again later.']) assert.equal(await kind(text), 'service', text);
+  assert.equal(await kind('unexpected status 401 Unauthorized: token expired, url: http://x'), 'login');
+  assert.equal(await kind('Your access token could not be refreshed. Please log out and sign in again.'), 'login');
+  assert.equal(await kind('{"error":{"message":"malformed thing"}}'), null);
   assert.deepEqual(await codex.outcome({ lines: [line({ type: 'turn.completed' })], code: 0, stderr: '', now: NOW }), {});
 });
 

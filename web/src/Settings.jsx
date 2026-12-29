@@ -1,4 +1,4 @@
-// 설정 한 화면: AI 모델, 프로젝트, 담당과 기억, 알림, 툴, AI 가 일할 때 쓰는 것, 오래된 파일, 버전. 단축키는 명령 팔레트에서 바꾼다.
+// 설정 한 화면: AI 모델, 프로젝트, 담당과 기억, 알림, 툴, AI 가 일할 때 쓰는 것, 등록한 기기, 오래된 파일, 버전. 단축키는 명령 팔레트에서 바꾼다.
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -7,11 +7,14 @@ import { call } from './api.js';
 import { ROLES, modelName } from './format.js';
 import { Logins } from './Logins.jsx';
 import { ModelSelect } from './ModelPicker.jsx';
+import { isTouch } from './narrow.js';
 import { askPermission } from './Notifier.jsx';
 import { Top, Usage } from './parts.jsx';
 import { Cleanup } from './Cleanup.jsx';
+import { Copies } from './Copies.jsx';
+import { Devices } from './Devices.jsx';
 import { ProfileList } from './Profiles.jsx';
-import { ProjectForm } from './Projects.jsx';
+import { ProjectForm, askRemove, openAdd } from './Projects.jsx';
 import { act, useHub } from './store.js';
 import { Version } from './Updates.jsx';
 
@@ -41,12 +44,13 @@ const NOTIFY = [['card', '화면 카드', '답할 것이 생기거나 결과가 
 function Notify() {
   const { state } = useHub();
   const { notify } = state.settings;
-  const blocked = notify.browser && 'Notification' in window && Notification.permission === 'denied';
+  const touch = isTouch(); // 휴대폰은 앱을 닫아 둔 동안의 알림을 띄우지 못한다. 설정은 PC 와 함께 쓰므로 여기서도 바꿀 수 있다
+  const blocked = !touch && notify.browser &&'Notification' in window && Notification.permission === 'denied';
   const save = (key, value) => { if (key === 'browser' && value) askPermission(); act(() => call('/settings', { notify: { ...notify, [key]: value } })); };
   return (
     <section className="box">
       <h2>알림</h2>
-      <div className="rows">{NOTIFY.map(([key, name, what]) => <div className="row" key={key}><div className="grow">{name}<div className="what">{key === 'browser' && blocked ? <span className="tone-ask">브라우저가 이 주소의 알림을 막고 있습니다. 주소창 왼쪽의 사이트 설정에서 허용하세요</span> : what}</div></div><Switch label={name} isLabelHidden value={notify[key]} onChange={(value) => save(key, value)} /></div>)}</div>
+      <div className="rows">{NOTIFY.map(([key, name, what]) => <div className="row" key={key}><div className="grow">{name}<div className="what">{key === 'browser' && blocked ? <span className="tone-ask">브라우저가 이 주소의 알림을 막고 있습니다. 주소창 왼쪽의 사이트 설정에서 허용하세요</span> : touch && key !== 'card' ? `${what}. PC 에서만 됩니다` : what}</div></div><Switch label={name} isLabelHidden value={notify[key]} onChange={(value) => save(key, value)} /></div>)}</div>
     </section>
   );
 }
@@ -89,10 +93,13 @@ function Projects() {
       <h2>프로젝트</h2>
       <div className="rows">
         {state.projects.map((project) => (editing === project.id ? <ProjectForm key={project.id} project={project} action="저장" onDone={stop}><Button variant="ghost" label="그만두기" onClick={stop} /></ProjectForm> : (
-          <div className="row" key={project.id}><div className="grow">{project.name}{project.isHub && <span className="quiet"> · 허브</span>}<div className="what mono">{project.path}</div>{project.missing && <div className="what tone-fail">폴더가 없습니다. 옮겼으면 고치기에서 다시 골라 주세요</div>}</div><Button size="sm" label="고치기" onClick={() => setEditing(project.id)} /></div>
+          <div key={project.id}>
+            <div className="row"><div className="grow">{project.name}{project.isHub && <span className="quiet"> · 허브</span>}<div className="what mono">{project.path}</div>{project.missing && <div className="what tone-fail">폴더가 없습니다. 옮겼으면 고치기에서 다시 골라 주세요</div>}</div><Button size="sm" label="고치기" onClick={() => setEditing(project.id)} /><Button size="sm" label="제거" onClick={() => askRemove(project)} /></div>
+            <Copies project={project} />
+          </div>
         )))}
       </div>
-      {editing === 'new' ? <ProjectForm action="등록" onDone={stop}><Button variant="ghost" label="그만두기" onClick={stop} /></ProjectForm> : <div className="acts"><Button size="sm" label="프로젝트 등록" onClick={() => setEditing('new')} /></div>}
+      <div className="acts"><Button size="sm" label="프로젝트 추가" onClick={openAdd} /></div>
     </section>
   );
 }
@@ -107,4 +114,4 @@ function Using() {
   return <section className="box"><h2>AI 가 일할 때</h2><div className="rows">{rows.map(([name, what, ok]) => <div className="row" key={name}><span className="grow">{name}</span><span className={ok ? undefined : 'quiet'}>{what}</span></div>)}</div></section>;
 }
 
-export const Settings = () => <main className="main"><Top title="설정"><Usage /></Top><div className="body" data-scroll tabIndex={-1}><div className="settings"><Models /><Projects /><ProfileList /><Notify /><Tools /><Using /><Cleanup /><Version /></div></div></main>;
+export const Settings = () => <main className="main"><Top title="설정"><Usage /></Top><div className="body" data-scroll tabIndex={-1}><div className="settings"><Models /><Projects /><ProfileList /><Devices /><Notify /><Tools /><Using /><Cleanup /><Version /></div></div></main>;

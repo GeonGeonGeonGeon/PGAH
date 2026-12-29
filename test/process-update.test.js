@@ -16,7 +16,7 @@ export async function lead(api) {
 }`;
 
 test('빈 폴더에 설치하고, 새 버전으로 저절로 바뀌고, 깨진 버전은 되돌린다', { timeout: 170_000 }, async (t) => {
-  const it = await makeInstall(t, { port: 4524, script: SCRIPT });
+  const it = await makeInstall(t, { script: SCRIPT });
   it.publish('0.1.0', '처음');
   it.clone();
   assert.match((await it.bat('start.bat')).text, /setup\.bat 을 먼저 실행/);
@@ -24,7 +24,7 @@ test('빈 폴더에 설치하고, 새 버전으로 저절로 바뀌고, 깨진 �
   assert.match(setup.text, /✓ Node\.js[\s\S]*✓ git[\s\S]*Claude[\s\S]*Codex\(선택\)[\s\S]*✓ 베이스 저장소[\s\S]*설치했습니다/);
   assert.ok(fs.existsSync(it.data));
   const started = await it.bat('start.bat');
-  assert.match(started.text, /허브 v0\.1\.0 · http:\/\/127\.0\.0\.1:4524/, started.text);
+  assert.ok(started.text.includes(`허브 v0.1.0 · ${it.url}`), started.text);
   assert.match((await it.bat('start.bat')).text, /허브 v0\.1\.0/, '이미 켜져 있으면 그대로 연다');
   assert.match((await it.bat('setup.bat')).text, /허브가 켜져 있습니다/);
   assert.equal(await (await fetch(it.url)).text(), '<title>화면 0.1.0</title>');
@@ -72,6 +72,10 @@ test('빈 폴더에 설치하고, 새 버전으로 저절로 바뀌고, 깨진 �
   await it.api('/api/system/update/seen', {});
   assert.equal((await it.api('/api/state')).update.news, false, '소식은 한 번만 보인다');
   assert.ok(!fs.existsSync(path.join(it.install, '.update')));
+  const work = it.work();
+  assert.deepEqual(work, ['설치', '빌드', '설치', '빌드']);
+  assert.equal((await it.bat('start.bat')).code, 0);
+  assert.deepEqual([it.work(), (await it.health()).pid], [work, now.pid], '업데이트가 준비한 것을 되풀이하지 않는다');
 
   // 깨진 버전: 서버가 켜지지 않는다. DB 구조까지 바꾼 뒤다
   it.publish('0.3.0', '깨짐', ({ edit }) => {

@@ -24,7 +24,13 @@ export function parseAnswers(text, questions) {
   const flat = said.replace(/\s+/g, '');
   if (/^(모두|전부|다)추천(대로|안대로)?(해줘|진행해줘|할게)?[.!]?$/.test(flat)) return questions.map((item) => ({ id: item.id, answer: item.options[0] ?? LEAVE }));
 
-  const marks = [...said.matchAll(/(?:^|[\s,])(\d{1,2})\s*[.):]\s*/g)];
+  const marks = [];
+  for (const mark of said.matchAll(/(?:^|[\s,])(\d{1,2})\s*[.):]\s*/g)) {
+    // '3.5초' 나 '12:30' 은 번호가 아니라 수다('2.1번' 은 번호). 다음 번호일 수도 있는 자리면 짐작하지 않고 오너에게 그대로 전한다
+    const isNumber = /[.:]$/.test(mark[0]) && /^\d+(?![\d번안])/.test(said.slice(mark.index + mark[0].length));
+    if (!isNumber) marks.push(mark);
+    else if (Number(mark[1]) === Number(marks.at(-1)?.[1] ?? 0) + 1) return null;
+  }
   if (marks.length && marks[0].index === 0) {
     const found = marks.map((mark, index) => {
       const question = questions[Number(mark[1]) - 1];

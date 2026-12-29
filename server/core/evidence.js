@@ -7,9 +7,9 @@ export const CLAIMABLE = LEVELS.slice(0, 3);
 const rank = (level) => LEVELS.indexOf(level);
 const lowest = (levels) => levels.reduce((low, level) => (low === null || rank(level) < rank(low) ? level : low), null);
 
-const recordsOf = (hub, assignmentId) => hub.store.all(`SELECT t.name, t.command, r.is_error, r.exit_code
+const recordsOf = (hub, assignmentId, since = 0) => hub.store.all(`SELECT t.name, t.command, r.is_error, r.exit_code
   FROM events t LEFT JOIN events r ON r.run_id = t.run_id AND r.call_id = t.call_id AND r.kind = 'tool_result'
-  WHERE t.assignment_id = ? AND t.kind IN ('tool', 'exec') ORDER BY t.id`, assignmentId);
+  WHERE t.assignment_id = ? AND t.id > ? AND t.kind IN ('tool', 'exec') ORDER BY t.id`, assignmentId, since);
 
 // 보고한 명령을 실행 기록에서 찾아 { ok, note }
 function prove(records, check) {
@@ -33,6 +33,9 @@ function prove(records, check) {
   if (failed) return { ok: false, note: failed };
   return { ok: false, note: piped ? '| 나 ; 로 이어져 확인 명령의 종료 코드를 알 수 없음. 그 명령만 따로 돌려야 함' : '실행 기록에 없는 명령' };
 }
+
+// 이 번호 뒤의 실행 기록에서 그 명령이 통과했는가 → { ok, note }. 앞의 기록은 치지 않는다(landing.js)
+export const passedSince = (hub, assignmentId, command, since) => prove(recordsOf(hub, assignmentId, since), { command });
 
 // 보고의 확인 항목 → 서버가 인정한 등급을 붙인 항목
 export function verifyChecks(hub, assignment, checks) {

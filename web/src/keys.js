@@ -25,12 +25,17 @@ function read(event) {
 export function useKeys() {
   useEffect(() => {
     const hint = (on) => document.body.classList.toggle('alt', on);
+    // 선택 목록은 Alt+글자도 목록에서 글자 찾기로 가져간다. 단축키가 먼저 듣는다
+    const onCombo = (event) => {
+      const combo = !inDialog() && comboOf(event);
+      const action = combo && actionFor(combo, current().state?.settings.shortcuts);
+      if (!action) return;
+      event.preventDefault(); event.stopPropagation();
+      if (canRun(action)) runAction(action);
+    };
     const onKeyDown = (event) => {
       if (event.key === 'Alt') { event.preventDefault(); if (!inDialog()) hint(true); return; }
       if (inDialog() || event.defaultPrevented) return;
-      const combo = comboOf(event);
-      const action = combo && actionFor(combo, current().state?.settings.shortcuts);
-      if (action) { event.preventDefault(); if (canRun(action)) runAction(action); return; }
       if (event.altKey && !event.ctrlKey) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); runMove(event.key === 'ArrowDown' ? 1 : -1); } else if (read(event)) event.preventDefault();
         return;
@@ -42,11 +47,12 @@ export function useKeys() {
     const off = (event) => { if (event.type === 'blur' || event.key === 'Alt') hint(false); };
     // 다른 곳에 파일을 놓아도 브라우저가 그 파일을 열면서 화면을 떠나지 않게 한다
     const stay = (event) => event.preventDefault();
+    addEventListener('keydown', onCombo, true);
     addEventListener('keydown', onKeyDown);
     addEventListener('keyup', off);
     addEventListener('blur', off);
     addEventListener('dragover', stay);
     addEventListener('drop', stay);
-    return () => { removeEventListener('keydown', onKeyDown); removeEventListener('keyup', off); removeEventListener('blur', off); removeEventListener('dragover', stay); removeEventListener('drop', stay); };
+    return () => { removeEventListener('keydown', onCombo, true); removeEventListener('keydown', onKeyDown); removeEventListener('keyup', off); removeEventListener('blur', off); removeEventListener('dragover', stay); removeEventListener('drop', stay); };
   }, []);
 }

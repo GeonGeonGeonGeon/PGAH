@@ -1,28 +1,60 @@
 // 담당의 기억(8장): 제안 → 사용자 승인 → 파일에 저장 → 다음에 깨울 때 관련된 것만 넣기. 줄 번호는 받지 않고, 코드에서 사라진 것은 낡음으로 알린다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { RuleError } from './states.js';
 import { normalizePath, normalizePaths, overlaps } from './paths.js';
-import { RULES_LIMIT, SECTION, addItem, blank, parseProfile, removeItem, safeName } from '../files/profiles.js';
+import { RULES_LIMIT, SECTION, addItem, blank, itemsOf, parseProfile, removeItem, safeName } from '../files/profiles.js';
 import { grams, likeness } from '../shared/words.js';
 import { maybeTidy } from './tidy.js';
+import { folderOf } from './areas.js';
 
 const FACTS_LIMIT = 2000;
-const OWNER_LIMIT = 500; // 오너에게 보일 담당 한 명의 규칙
+const SHARED_LIMIT = 600; // FACTS_LIMIT 가운데 다른 담당의 사실에 남겨 두는 몫. 내 기억이 많아도 맡은 경로의 사실은 보여야 한다
+const OWNER_LIMIT = 500; // 오너에게 보일 담당 한 명의 규칙. 여럿이 함께 갖는 규칙은 넣지 않고 센다
 const RELATED = 0.2;
 
 // '화면' 은 '화면 담당' 으로, 이미 '화면 담당' 이면 그대로 부른다
 export const callAgent = (name) => (/담당$/.test(name) ? name : `${name} 담당`);
 
 // ── 파일과 DB 맞추기 ── 파일이 원본이고 DB 의 영역·경로는 거기서 옮겨 온 것이다
-function newFile(hub, agent, project) {
+// taken 은 이번에 함께 만들 파일이다. 아직 쓰기 전이라 디스크에는 없다
+export function newFile(hub, agent, project, taken = []) {
   const sibling = hub.store.one('SELECT file FROM agents WHERE project_id = ? AND file IS NOT NULL LIMIT 1', project.id)?.file;
-  const free = (name, taken) => { for (let i = 1; ; i += 1) { const value = i === 1 ? name : `${name} (${i})`; if (!taken(value)) return value; } };
+  const free = (name, used) => { for (let i = 1; ; i += 1) { const value = i === 1 ? name : `${name} (${i})`; if (!used(value)) return value; } };
   const folder = sibling ? path.posix.dirname(sibling) : free(safeName(project.name), (value) => hub.profiles.exists(value));
-  return `${folder}/${free(safeName(agent.name), (value) => hub.profiles.exists(`${folder}/${value}.md`))}.md`;
+  const used = (file) => hub.profiles.exists(file) || taken.some((item) => item.toLowerCase() === file.toLowerCase());
+  return `${folder}/${free(safeName(agent.name), (value) => used(`${folder}/${value}.md`))}.md`;
+}
+
+// 여러 담당 파일을 DB 와 한 덩어리로 바꾼다. DB 의 트랜잭션은 파일을 되돌리지 않으므로, 쓰기 전에 앞뒤 내용을 적어 두고(Profiles.writeAll) 이번 것의 표시를 DB 에 함께 저장한다.
+// 표시가 DB 에 남았으면 저장까지 끝난 것이고, 없으면 도중에 끊긴 것이라 파일을 앞 상태로 되돌린다. 부른 쪽의 트랜잭션 안에서 맨 마지막에 부른다
+const BATCH = 'profiles_batch';
+function settleProfiles(hub) {
+  const { profiles, store } = hub;
+  if (profiles.settled) return true;
+  try {
+    const left = profiles.journal();
+    if (left && left.token === store.setting(BATCH)) profiles.forget(); else if (left) profiles.undo();
+    profiles.settled = true;
+  } catch (error) { console.error(`담당 파일을 되돌리지 못했습니다. 다음에 읽을 때 다시 합니다: ${error.message}`); }
+  return profiles.settled;
+}
+export function writeProfiles(hub, changes) {
+  const { profiles, store } = hub;
+  if (!settleProfiles(hub)) throw new RuleError('앞에 쓰다 만 담당 파일을 아직 정리하지 못했습니다. 아무것도 바꾸지 않았으니 잠시 뒤 다시 해 보세요');
+  const token = randomUUID();
+  store.setSetting(BATCH, token);
+  profiles.settled = false;
+  try { profiles.writeAll(changes, token); } catch (error) {
+    try { profiles.undo(); profiles.settled = true; } catch { /* 다음에 읽을 때 settleProfiles 가 되돌린다 */ }
+    throw new RuleError(`담당 파일에 쓰지 못해 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 해 보세요: ${error.message}`);
+  }
+  store.after(() => settleProfiles(hub));
 }
 
 export function profileOf(hub, agent) {
+  settleProfiles(hub);
   const project = hub.store.get('projects', agent.project_id);
   const file = agent.file ?? newFile(hub, agent, project);
   let text = hub.profiles.read(file);
@@ -35,6 +67,26 @@ export function profileOf(hub, agent) {
   return { ...agent, ...next, rule, fact, root: project.path };
 }
 export const agentsOf = (hub, projectId) => hub.store.all('SELECT * FROM agents WHERE project_id = ? ORDER BY id', projectId).map((agent) => profileOf(hub, agent));
+
+// 담당 파일의 제목·맡은 영역·경로 줄만 바꾼다. 사용자가 손으로 적은 다른 줄은 그대로 둔다
+export function rewriteProfile(hub, agent, next) {
+  const { file } = profileOf(hub, agent);
+  hub.profiles.write(file, headText(hub.profiles.read(file), agent, next));
+}
+export function headText(text, agent, { name, area, paths }) {
+  const lines = text.split(/\r?\n/);
+  const wanted = { '맡은 영역': area.replace(/\s+/g, ' ').trim(), 경로: paths.join(', ') };
+  const missing = new Set(Object.keys(wanted));
+  let inItems = false;
+  for (const [index, line] of lines.entries()) {
+    const head = /^#{1,6}\s+(.+?)\s*$/.exec(line)?.[1];
+    if (head) { inItems = Object.values(SECTION).includes(head); if (head === callAgent(agent.name)) lines[index] = `# ${callAgent(name)}`; }
+    const field = !inItems && /^(맡은 영역|경로)\s*:/.exec(line)?.[1];
+    if (field) { lines[index] = `${field}: ${wanted[field]}`; missing.delete(field); }
+  }
+  if (missing.size) lines.splice(/^#\s/.test(lines[0]) ? 1 : 0, 0, ...[...missing].map((field) => `${field}: ${wanted[field]}`));
+  return lines.join(text.includes('\r\n') ? '\r\n' : '\n');
+}
 
 export function renameProfiles(hub, projectId, name) {
   const agents = hub.store.all('SELECT * FROM agents WHERE project_id = ? AND file IS NOT NULL', projectId);
@@ -76,18 +128,19 @@ export function checkText({ text, where }) {
   if (found) throw new RuleError(`줄 번호는 기억에 저장할 수 없습니다: '${found.trim()}'. 줄은 곧 어긋나니 파일과 심볼 이름으로 쓰세요`);
 }
 
-export function suggest(hub, { me, project, issue }, items) {
+export function suggest(hub, { me, issue }, items) {
   if (!me.agent_id) throw new RuleError('담당만 기억을 제안할 수 있습니다');
   const profile = profileOf(hub, hub.store.get('agents', me.agent_id));
   const known = new Set([...profile.rule, ...profile.fact].map((item) => same(item.text)));
   for (const item of hub.store.all("SELECT text FROM memories WHERE agent_id = ? AND status = 'pending' AND assignment_id <> ?", me.agent_id, me.id)) known.add(same(item.text));
   const fresh = [];
+  const root = folderOf(hub, me); // 사본에서 일한 담당은 아직 원본에 없는 것도 근거로 든다
   for (const given of items) {
     const item = { kind: given.kind, text: given.text.trim().replace(/\s+/g, ' '), where: (given.where ?? []).map((value) => value.trim()).filter(Boolean) };
     checkText(item);
     if (item.kind === 'fact' && !item.where.length) throw new RuleError(`사실에는 근거(where)가 필요합니다: '${item.text}'. 예: 'src/cart.js: cartTotal'`);
-    item.where = item.where.map((value) => { const { file, names } = splitWhere(value); const inside = normalizePath(file, project.path); return names.length ? `${inside}: ${names.join(', ')}` : inside; });
-    const gone = staleWhy(project.path, item);
+    item.where = item.where.map((value) => { const { file, names } = splitWhere(value); const inside = normalizePath(file, root); return names.length ? `${inside}: ${names.join(', ')}` : inside; });
+    const gone = staleWhy(root, item);
     if (gone) throw new RuleError(`근거가 지금 코드와 다릅니다: ${gone}. 근거 하나에 '파일: 심볼' 을 함께 적으세요`);
     if (known.has(same(item.text))) continue;
     known.add(same(item.text));
@@ -136,7 +189,7 @@ export function applyTidy(hub, agentId, { removed, added }) {
 }
 
 // ── 깨울 때 넣기 ──
-const line = (root, item) => { const why = staleWhy(root, item); return `- ${why ? '낡음 · ' : ''}${item.text}${item.where.length ? ` (${item.where.join('; ')})` : ''}${why ? ` → 지금은 ${why}` : ''}`; };
+const line = (root, item, names = []) => { const why = staleWhy(root, item); return `- ${why ? '낡음 · ' : ''}${names.length ? `[${names.join(', ')}의 기억] ` : ''}${item.text}${item.where.length ? ` (${item.where.join('; ')})` : ''}${why ? ` → 지금은 ${why}` : ''}`; };
 // 글자 수 안에서 앞에서부터 담는다
 function fit(lines, limit) {
   const out = [];
@@ -144,39 +197,107 @@ function fit(lines, limit) {
   for (const text of lines) { if (size + text.length > limit) break; size += text.length; out.push(text); }
   return out;
 }
+const sizeOf = (lines) => lines.reduce((sum, text) => sum + text.length, 0);
 
-function rank(profile, query, paths = []) {
+// 다른 담당이 알아낸 사실. 내 기억에 있는 글은 빼고, 여럿이 가진 글은 하나로 묶는다. 남의 규칙은 내가 지킬 것이 아니므로 넣지 않는다
+function othersFacts(hub, profile) {
+  const mine = new Set([...profile.rule, ...profile.fact].map((item) => same(item.text)));
+  const found = new Map();
+  for (const other of agentsOf(hub, profile.project_id)) {
+    if (other.id === profile.id) continue;
+    for (const item of other.fact) {
+      const key = same(item.text);
+      if (mine.has(key)) continue;
+      if (!found.has(key)) found.set(key, { ...item, names: new Set() });
+      found.get(key).names.add(callAgent(other.name));
+    }
+  }
+  return [...found.values()].map((item) => ({ ...item, names: [...item.names] }));
+}
+
+function rank(facts, query, paths = []) {
   const wanted = grams(query);
-  return profile.fact.map((item) => {
-    const near = paths.length && overlaps(paths, item.where.map((value) => splitWhere(value).file));
+  return facts.map((item) => {
+    const near = paths.length > 0 && overlaps(paths, item.where.map((value) => splitWhere(value).file));
     return { item, score: likeness(grams(`${item.text} ${item.where.join(' ')}`), query) + likeness(wanted, item.text), near };
-  }).filter((entry) => entry.near || entry.score >= RELATED).sort((a, b) => Number(b.near) - Number(a.near) || b.score - a.score).map((entry) => entry.item);
+  }).filter((entry) => entry.near || entry.score >= RELATED).sort((a, b) => Number(b.near) - Number(a.near) || b.score - a.score);
 }
 
 export function memoryText(hub, assignment, issue) {
   const profile = profileOf(hub, hub.store.get('agents', assignment.agent_id));
+  const others = othersFacts(hub, profile);
   const all = profile.rule.length + profile.fact.length;
-  if (!all) return '';
-  const rules = fit(profile.rule.map((item) => line(profile.root, item)), RULES_LIMIT);
+  if (!all && !others.length) return '';
+  // 규칙은 빠뜨리면 어기게 되므로 줄이지 않는다. 길어지면 정리가 줄이자고 한다(tidy.js)
+  const rules = profile.rule.map((item) => line(profile.root, item));
   const query = [issue.title, issue.request, assignment.goal, assignment.context, ...issue.rules.map((rule) => rule.text)].join(' ');
-  const facts = fit(rank(profile, query, assignment.paths).map((item) => line(profile.root, item)), FACTS_LIMIT);
-  const left = all - rules.length - facts.length;
+  const show = (entries) => entries.map(({ item }) => line(profile.root, item, item.names));
+  // 다른 담당의 것은 맡은 경로와 겹칠 때만 싣는다. 글만 비슷한 것은 find_memory 로 찾는다
+  const near = show(rank(others, query, assignment.paths).filter((entry) => entry.near));
+  const facts = fit(show(rank(profile.fact, query, assignment.paths)), FACTS_LIMIT - sizeOf(fit(near, SHARED_LIMIT)));
+  const shared = fit(near, FACTS_LIMIT - sizeOf(facts));
+  const [left, leftOthers] = [all - rules.length - facts.length, others.length - shared.length];
   return ['[내 기억 · 지난 일에서 사용자가 승인한 것]', rules.length && `늘 지킬 규칙. 배정에 없어도 지킨다. 배정이나 확인 항목과 어긋나면 고치기 전에 ask_up 으로 묻는다:\n${rules.join('\n')}`, facts.length && `이번 일과 관련된 사실:\n${facts.join('\n')}`,
-    [...rules, ...facts].some((text) => text.startsWith('- 낡음')) && '낡음은 지금 코드에서 근거를 찾을 수 없는 것이다. 믿지 말고 코드를 본다.',
-    left > 0 && `${left}개가 더 있다. 필요하면 find_memory 로 찾는다.`].filter(Boolean).join('\n');
+    shared.length && `맡은 경로와 관련해 다른 담당이 알아낸 사실:\n${shared.join('\n')}`,
+    [...rules, ...facts, ...shared].some((text) => text.startsWith('- 낡음')) && '낡음은 지금 코드에서 근거를 찾을 수 없는 것이다. 믿지 말고 코드를 본다.',
+    left + leftOthers > 0 && `${left + leftOthers}개가 더 있다${leftOthers ? `(다른 담당이 알아낸 사실 ${leftOthers}개 포함)` : ''}. 필요하면 find_memory 로 찾는다.`].filter(Boolean).join('\n');
 }
 
-// 오너가 배정을 쓸 때 알아야 할 이 담당의 규칙. 낡은 것은 뺀다
-export const ruleTexts = (profile) => fit(profile.rule.filter((item) => !staleWhy(profile.root, item)).map((item) => item.text), OWNER_LIMIT);
+// 오너가 배정을 쓸 때 알아야 할 담당들의 규칙. 낡은 것은 뺀다. 여럿이 함께 갖는 것(shared)은 한 번만 적고, 빠지면 모두의 규칙이 빠지므로 글자 수로 자르지 않는다
+export function rosterRules(profiles) {
+  const found = new Map();
+  for (const profile of profiles) {
+    for (const item of profile.rule) {
+      if (staleWhy(profile.root, item)) continue;
+      const key = same(item.text);
+      if (!found.has(key)) found.set(key, { text: item.text, ids: new Set() });
+      found.get(key).ids.add(profile.id);
+    }
+  }
+  const all = [...found.values()];
+  return {
+    shared: all.filter((rule) => rule.ids.size > 1).map(({ text, ids }) => ({ text, names: profiles.filter((profile) => ids.has(profile.id)).map((profile) => profile.name) })),
+    own: new Map(profiles.map(({ id }) => [id, fit(all.filter((rule) => rule.ids.size === 1 && rule.ids.has(id)).map((rule) => rule.text), OWNER_LIMIT)])),
+  };
+}
 
+// 내 규칙과 사실, 다른 담당의 사실에서 찾는다. 똑같이 맞으면 내 것이 앞에 온다
 export function findMemory(hub, me, query) {
   if (!me.agent_id) throw new RuleError('담당만 쓸 수 있습니다');
   const profile = profileOf(hub, hub.store.get('agents', me.agent_id));
   const wanted = grams(query);
-  const found = [...profile.rule, ...profile.fact].map((item) => ({ item, score: likeness(wanted, `${item.text} ${item.where.join(' ')}`) })).filter((entry) => entry.score >= RELATED).sort((a, b) => b.score - a.score).slice(0, 10);
-  return found.length ? found.map((entry) => line(profile.root, entry.item)).join('\n') : '맞는 기억이 없습니다';
+  const found = [...profile.rule, ...profile.fact, ...othersFacts(hub, profile)].map((item) => ({ item, score: likeness(wanted, `${item.text} ${item.where.join(' ')}`) })).filter((entry) => entry.score >= RELATED).sort((a, b) => b.score - a.score).slice(0, 10);
+  return found.length ? found.map(({ item }) => line(profile.root, item, item.names)).join('\n') : '맞는 기억이 없습니다';
 }
-export const hasMemory = (hub, agentId) => { const { rule, fact } = profileOf(hub, hub.store.get('agents', agentId)); return rule.length + fact.length > 0; };
+// 찾을 것이 있는가. 새로 나눈 담당은 제 기억이 비어 있어도 다른 담당의 사실을 찾는다
+export const hasMemory = (hub, agentId) => {
+  const profile = profileOf(hub, hub.store.get('agents', agentId));
+  return profile.rule.length + profile.fact.length > 0 || othersFacts(hub, profile).length > 0;
+};
+
+// 오너에게 담당들의 기억을 빠짐없이 보인다. 도구의 답이 길면 CLI 가 잘라 버리므로 쪽을 나눈다
+const PAGE = 10_000;
+export function memoriesPage(hub, agents, page = 1) {
+  const list = agents.map((agent) => { const profile = profileOf(hub, agent); return { name: callAgent(profile.name), root: profile.root, items: itemsOf(hub.profiles.read(profile.file)) }; });
+  const pages = [[]];
+  let size = 0;
+  for (const { name, root, items } of list) {
+    const count = (kind) => items.filter((item) => item.kind === kind).length;
+    let head = `[${name}] 규칙 ${count('rule')}개, 사실 ${count('fact')}개`;
+    pages.at(-1).push(head);
+    for (const item of items) {
+      const text = `- ${item.id} ${item.kind === 'rule' ? '규칙' : '사실'} · ${line(root, item).slice(2)}`;
+      if (size && size + text.length > PAGE) { head = `[${name}] 이어서`; pages.push([head]); size = 0; }
+      pages.at(-1).push(text);
+      size += text.length;
+    }
+  }
+  const shown = pages[page - 1];
+  if (!shown) throw new RuleError(`${pages.length}쪽까지 있습니다`);
+  if (pages.length > 1) shown.unshift(`${page}/${pages.length}쪽 · ${list.map(({ name, items }) => `${name} ${items.length}개`).join(', ')}`);
+  if (page < pages.length) shown.push(`더 있습니다. page: ${page + 1} 로 이어서 보세요`);
+  return shown.join('\n') || '담당이 없습니다';
+}
 
 // 설정 화면에 보일 것
 export const profileView = (hub, agent) => {

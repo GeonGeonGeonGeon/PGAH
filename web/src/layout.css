@@ -1,5 +1,10 @@
 /* 화면의 틀: 아이콘 줄, 왼쪽 목록, 가운데, 오른쪽 패널 */
 .app { display: flex; height: 100dvh; min-width: 960px; }
+.frame { display: flex; flex-direction: column; height: 100dvh; }
+.frame > .app { flex: 1; min-height: 0; }
+/* 재시작이 필요하다는 막대. 위에 겹치지 않고 자리를 차지해, 아래의 제목과 단추를 가리지 않는다 */
+.restart-bar { flex: none; border-bottom: 1px solid var(--line); }
+.restart-bar + .app .toc { max-height: calc(100dvh - 190px); }
 .rail { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; border-right: 1px solid var(--line); }
 .rail .gap { flex: 1; }
 .rail .count { position: absolute; top: -4px; right: -5px; z-index: 1; pointer-events: none; min-width: 16px; padding: 0 4px; border-radius: 9px; background: var(--color-warning); color: #1b1b1b; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
@@ -7,7 +12,7 @@
 .side { flex: none; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 10px 0; overflow: hidden; }
 .side > .list { flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px 14px; overflow-y: auto; }
 .split { border-left: 1px solid var(--line); }
-.main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.main { container: main / inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .main.dropping::after { content: '여기에 놓으면 붙습니다'; position: absolute; inset: 8px; z-index: 30; display: grid; place-items: center; border: 2px dashed var(--color-info); border-radius: 12px; background: #1b1b1bcc; font-size: 16px; pointer-events: none; }
 .right { flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .right > :first-child { padding-top: 15px; }
@@ -21,43 +26,102 @@
 
 /* 상태 모양 */
 .mark { flex: none; display: block; }
-.mark.run { color: var(--color-info); }
-.mark.run { animation: beat 1.6s ease-in-out infinite; }
+.mark.run { color: var(--color-info); animation: turn 1.4s linear infinite; }
+.tone-run { color: var(--color-text-info); }
 .mark.ask, .tone-ask { color: var(--color-warning); }
 .mark.fail, .tone-fail { color: var(--color-error); }
 .mark.ok, .tone-ok { color: var(--color-success); }
+.mark.review, .tone-review { color: var(--color-text-purple); }
 .mark.wait { color: var(--sub); }
 .mark.lim, .tone-lim { color: var(--color-text-teal); }
-@keyframes beat { 50% { opacity: .35; } }
+.mark.stop, .tone-stop { color: var(--color-text-primary); }
+@keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mark.run { animation: none; } }
 
 /* 누를 수 있는 줄 */
 .line { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 8px; color: var(--sub); cursor: pointer; }
 .line:hover { background: var(--color-overlay-hover); }
+.line:disabled { background: none; cursor: default; }
 .line:focus-visible, .card-line:focus-visible { outline: 2px solid var(--color-info); outline-offset: -2px; }
 .line.on { background: var(--blue-soft); color: var(--color-text-primary); }
 .line .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .line .e { flex: none; font-size: 12px; color: var(--color-text-secondary); }
+.line .worked > * { color: var(--sub); }
+.side > .list { container-type: inline-size; }
+@container (max-width: 235px) { .line .worked > * { display: none; } }
 .line.under { padding-left: 22px; }
+/* 문제 줄: 제목 아래에 진행 상태를 적는다. 상태는 늘 다 보이고, 모자라면 기다리는 까닭과 프로젝트 이름이 줄어든다 */
+.line.two { align-items: flex-start; }
+.line.two .mark { margin-top: 4px; }
+.line .lines { flex: 1; min-width: 0; display: grid; }
+.line .info { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 1.45; }
+.line .info:empty { display: none; }
+.line .info .e { margin-left: auto; }
+.line .info .e:not(.worked) { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 총 시간과 금액. 자리가 모자라면 금액이 가려진 아랫줄로 넘어가 통째로 빠지고 시간은 남는다 */
+.line .info .worked { flex: 0 1000 auto; flex-wrap: wrap; justify-content: flex-end; height: 1.45em; overflow: clip; }
+.line .why { flex: 1 1 0; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line .why ~ .e:not(.worked) { max-width: 35%; }
+.progress { flex: none; font-size: 12px; white-space: nowrap; }
+/* 막고 있는 작업. 제목이 길면 제목만 줄이고, 좁으면 줄을 바꾼다 */
+.blocker { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; min-width: 0; max-width: 100%; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--color-text-primary); font-size: 12.5px; font-weight: 400; }
+.blocker.need { border-color: color-mix(in srgb, var(--color-warning) 55%, transparent); }
+.blocker > * { min-width: 0; max-width: 100%; }
+.blocker > b, .blocker > .by { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blocker b { font-weight: 600; }
+.blocker > .by { color: var(--sub); }
+button.blocker { cursor: pointer; }
+button.blocker:hover { background: var(--color-overlay-hover); }
+button.blocker:focus-visible { outline: 2px solid var(--color-info); outline-offset: 1px; }
 .line.held { opacity: .55; }
 .line.head { color: var(--color-text-primary); font-weight: 600; }
 .line.head .e { font-weight: 400; }
+.head-row { display: flex; align-items: center; }
+.head-row > .line { flex: 1; min-width: 0; }
+.mini { all: unset; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--sub); cursor: pointer; opacity: 0; }
+.head-row:hover .mini, .head-row:focus-within .mini { opacity: 1; }
+.mini:hover { background: var(--color-overlay-hover); color: var(--color-text-primary); }
+.mini:focus-visible { outline: 2px solid var(--color-info); outline-offset: -2px; }
+.side > .under-list { flex: none; margin: 0 -10px; padding: 6px 10px 8px; border-top: 1px solid var(--line); }
 .group { padding: 9px 8px 3px; color: var(--sub); font-size: 12px; }
 .marks { margin: 2px 0; padding-left: 20px; list-style: disc; }
 .quiet { color: var(--sub); font-size: 13px; }
 .small { color: var(--sub); font-size: 12px; }
 .pad { padding: 8px; }
+/* AI 가 일한 총 시간과 쓴 금액. 밀려서 잘리지 않게 한다 */
+.worked { flex: none; display: flex; align-items: baseline; gap: 0 8px; }
+.worked:empty { display: none; }
+.card-line .worked { font-size: 13px; }
+/* 금액까지 적느라 좁아져도 상태는 다 보인다 */
+.card-line .t:has(> .progress) { flex: 1 0 auto; }
+.total, .paid { flex: none; color: var(--color-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 문제와 배정의 번호. 제목보다 작고 옅게 둔다 */
+.no { color: var(--sub); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top .no { font-size: 14px; }
 
 /* 맨 위 줄 */
 .top { flex: none; display: flex; align-items: center; gap: 10px; min-height: 53px; padding: 9px 22px; border-bottom: 1px solid var(--line); }
 .top h1 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .where { flex: none; max-width: 45%; color: var(--sub); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .usage { flex: none; display: grid; grid-template-columns: repeat(3, auto); column-gap: 9px; color: var(--sub); font-size: 11.5px; line-height: 1.45; white-space: nowrap; }
+/* 충전까지 남은 시간은 늘 보인다. 가운데 칸이 좁아지면 글을 줄이고, 다음에는 제목 아랫줄로 내리고, 그래도 모자라면 한 줄에 하나씩 적는다 */
+@container main (max-width: 1000px) { .usage .more { display: none; } }
+@container main (max-width: 700px) {
+  .top:has(> .usage) { flex-wrap: wrap; row-gap: 5px; }
+  .top > .usage { flex: 1 1 100%; order: 1; justify-content: start; }
+}
+@container main (max-width: 385px) {
+  .top:has(> .usage) h1 { flex-basis: calc(100% - 30px); }
+  .usage { grid-template-columns: repeat(2, auto); }
+  .usage > :nth-child(3n) { grid-column: 2; }
+}
 
 /* 상자와 줄 */
 .box { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 13px 16px; }
 .box.need { border-color: color-mix(in srgb, var(--color-warning) 55%, transparent); }
 .box.bad { border-color: color-mix(in srgb, var(--color-error) 60%, transparent); }
+.box.review { border-color: color-mix(in srgb, var(--color-text-purple) 55%, transparent); }
 .box.lim { border-color: color-mix(in srgb, var(--color-text-teal) 40%, transparent); }
 .box h2, .box h3 { margin: 0 0 7px; font-size: 15px; font-weight: 600; line-height: 1.5; }
 .rows > * + * { border-top: 1px solid var(--line); }

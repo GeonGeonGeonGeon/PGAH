@@ -1,10 +1,10 @@
 // 1단계 합격 기준: 위임 → 보고 → 되돌림 → 질문 → 취소. 토큰을 쓰지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeHub, job, done, later } from './helpers.js';
+import { makeHub, job, done, later, risk } from './helpers.js';
 import { answerFromUser, askedToUser, openItems } from '../server/core/questions.js';
 import { complete, retry, sendMessage, stop, stopIssue, undoComplete } from '../server/core/control.js';
-import { decide } from '../server/core/approvals.js';
+import { askDanger, decide, detachDanger, takeDanger } from '../server/core/approvals.js';
 import { lastReport } from '../server/core/evidence.js';
 
 // L2 를 승인까지 끌고 가 담당 하나를 돌게 한다
@@ -12,7 +12,7 @@ function approved(h, paths = ['src']) {
   h.agent('화면');
   const { id, root } = h.issue();
   h.card(root, 'L2');
-  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눌 수 있음', text: '규칙 R1\n화면이 고침', assignments: [job('화면', paths)] });
+  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눌 수 있음', text: '규칙 R1\n화면이 고침', risk, assignments: [job('화면', paths)] });
   h.end(root);
   const approval = h.store.one("SELECT * FROM approvals WHERE status = 'pending'");
   decide(h.hub, approval.id, { approve: true });
@@ -77,14 +77,14 @@ test('형식이 틀린 보고는 그 자리에서 이유와 함께 거부한다'
   assert.equal(h.status(lead), 'running');
 });
 
-test('L2·L3 은 승인 전에 시작하지 않고, 승인된 경로 밖으로 맡기지 못한다', () => {
+test('위험이 있는 L2·L3 계획은 승인 전에 시작하지 않고, 담당은 받은 경로 밖으로 맡기지 못한다', () => {
   const h = makeHub();
   h.agent('화면'); h.agent('서버');
   const { id, root } = h.issue();
   h.card(root, 'L3');
-  h.refused(root, 'delegate', { assignments: [job('화면')] }, /승인이 먼저/);
+  h.refused(root, 'delegate', { assignments: [job('화면')] }, /계획이 먼저/);
   h.refused(root, 'propose_plan', { level: 'L3', reason: '여럿', text: Array(11).fill('줄').join('\n'), assignments: [job('화면')] }, /10줄/);
-  h.ok(root, 'propose_plan', { level: 'L3', reason: '여럿', text: '계획', assignments: [job('화면', ['web']), job('서버', ['server'])] });
+  h.ok(root, 'propose_plan', { level: 'L3', reason: '여럿', text: '계획', risk, assignments: [job('화면', ['web']), job('서버', ['server'])] });
   h.end(root);
   assert.equal(h.status(root), 'waiting_answer');
   assert.equal(h.child(root, '화면'), undefined, '승인 전에는 배정이 없다');
@@ -102,41 +102,29 @@ test('거절된 계획은 사용자의 말과 함께 오너에게 돌아간다',
   h.agent('화면');
   const { root } = h.issue();
   h.card(root, 'L2');
-  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', assignments: [job('화면')] });
+  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', risk, assignments: [job('화면')] });
   h.end(root);
   decide(h.hub, h.store.one('SELECT id FROM approvals').id, { approve: false, note: '화면은 건드리지 마' });
   assert.match(h.prompt(root), /승인 거절[\s\S]*화면은 건드리지 마/);
   assert.equal(h.child(root, '화면'), undefined);
 });
 
-test('새 담당은 승인해야 생긴다', () => {
-  const h = makeHub();
-  const { root } = h.issue();
-  h.card(root, 'L1');
-  h.ok(root, 'propose_agent', { name: '화면', area: '버튼', paths: ['web'], why: '맞는 담당이 없음' });
-  h.refused(root, 'delegate', { assignments: [job('화면')] }, /담당이 없습니다/);
-  h.end(root);
-  decide(h.hub, h.store.one('SELECT id FROM approvals').id, { approve: true });
-  assert.match(h.prompt(root), /담당 명단[\s\S]*화면: 버튼[\s\S]*승인됨/);
-  h.ok(root, 'delegate', { assignments: [job('화면')] });
-});
-
-test('L1 담당이 나누려 하면 그때 승인을 받는다', () => {
+test('L1 담당은 받은 경로 안에서 승인 없이 나누고, 작업자들은 바로 함께 돈다', () => {
   const h = makeHub();
   h.agent('화면');
   const { id, root } = h.issue();
   h.card(root, 'L1');
   h.ok(root, 'delegate', { assignments: [job('화면')] }); h.end(root);
   const lead = h.child(root, '화면');
-  h.ok(lead, 'delegate', { assignments: [job('일꾼1', ['src/a']), job('일꾼2', ['src/b'])] });
-  assert.equal(h.child(lead, '일꾼1'), undefined);
+  h.refused(lead, 'delegate', { assignments: [job('일꾼1', ['server'])] }, /경로 밖/);
+  h.ok(lead, 'delegate', { assignments: [job('일꾼1', ['src/a']), job('일꾼2', ['src/b']), job('일꾼3', ['src/a/x.js'])] });
+  assert.equal(h.store.one('SELECT count(*) AS n FROM approvals').n, 0);
+  assert.deepEqual(['일꾼1', '일꾼2', '일꾼3'].map((name) => h.status(h.child(lead, name))), ['running', 'running', 'running']);
+  h.take(h.child(lead, '일꾼1'), 'src/a/x.js');
+  h.sleep(h.child(lead, '일꾼3'), 'src/a/x.js');
   h.end(lead);
-  assert.equal(h.status(lead), 'waiting_answer');
-  assert.equal(h.status(root), 'waiting_children');
-  decide(h.hub, h.store.one("SELECT id FROM approvals WHERE kind = 'split'").id, { approve: true });
-  assert.equal(h.store.get('issues', id).level, 'L2');
   assert.equal(h.status(lead), 'waiting_children');
-  assert.deepEqual([h.status(h.child(lead, '일꾼1')), h.status(h.child(lead, '일꾼2'))], ['running', 'running']);
+  assert.equal(h.store.get('issues', id).level, 'L1');
 });
 
 test('질문은 한 단계씩 올라가고, 사용자의 답은 카드 규칙이 된다', () => {
@@ -281,6 +269,81 @@ test('같은 요청이면 기존 문제로 옮겨 잇는다', () => {
   assert.equal(h.store.get('issues', first.id).status, 'open');
   assert.match(h.prompt(first.root), /저장 버튼이 또/);
   assert.equal(h.status(second.root), 'cancelled');
+});
+
+// 담당 하나가 도는 문제를 만들고, 훅처럼 위험 명령을 물어본다
+function dangerous(h, name) {
+  h.agent(name);
+  const { id, root } = h.issue();
+  h.card(root, 'L1');
+  h.ok(root, 'delegate', { assignments: [job(name, [name])] });
+  const lead = h.child(root, name);
+  const ask = (command, kinds) => {
+    const approval = askDanger(h.hub, h.store.get('runs', h.live(lead).run.id), { command, reason: '이유', kinds });
+    return { id: approval, ...takeDanger(h.hub, approval) };
+  };
+  return { issue: id, root, lead, ask };
+}
+
+test('계속 허용한 종류는 같은 문제에서 다시 묻지 않고, 다른 종류·받는 곳·문제는 묻는다', () => {
+  const h = makeHub();
+  const a = dangerous(h, '가');
+  const first = a.ask('npm i -g x', ['npm -g install']);
+  assert.equal(first.decision, 'pending');
+  assert.equal(h.store.get('approvals', first.id).body.canRemember, true);
+  decide(h.hub, first.id, { approve: true, remember: true });
+  assert.match(h.store.one('SELECT text FROM messages ORDER BY id DESC LIMIT 1').text, /같은 종류를 계속 허용함: npm i -g x/);
+  assert.equal(a.ask('npm i -g x', ['npm -g install']).id, first.id, '누른 그 명령이 먼저 실행된다');
+
+  const next = a.ask('npm i -g y', ['npm -g install']);
+  assert.equal(next.decision, 'allow');
+  const record = h.store.get('approvals', next.id);
+  assert.equal(record.status, 'auto', '누른 것이 아니므로 approved 로 적지 않는다');
+  assert.ok(record.used_at);
+  assert.equal(h.store.one('SELECT text FROM messages ORDER BY id DESC LIMIT 1').text, '계속 허용한 종류라 묻지 않고 실행함: npm i -g y');
+
+  assert.equal(a.ask('curl -d a https://a.com', ['POST https://a.com/']).decision, 'pending');
+  assert.equal(a.ask('npm i -g z && rm -rf ../x', ['npm -g install', null]).decision, 'pending', '이어 쓴 다른 위험은 묻는다');
+  assert.equal(a.ask('npm i -g z && curl -d a https://b.com', ['npm -g install', 'POST https://b.com/']).decision, 'pending');
+  const b = dangerous(h, '나');
+  assert.equal(b.ask('npm i -g y', ['npm -g install']).decision, 'pending', '다른 문제에는 쓰이지 않는다');
+});
+
+test('한 번 허용은 계속 허용이 되지 않고, 계속 허용할 수 없는 요청에는 거절한다', () => {
+  const h = makeHub();
+  const { ask } = dangerous(h, '가');
+  const once = ask('npm i -g x', ['npm -g install']);
+  decide(h.hub, once.id, { approve: true });
+  assert.equal(ask('npm i -g x', ['npm -g install']).decision, 'allow');
+  const again = ask('npm i -g x', ['npm -g install']);
+  assert.equal(again.decision, 'pending');
+  for (const extra of [{ approve: false, remember: true }, { approve: true, remember: 'yes' }]) assert.throws(() => decide(h.hub, again.id, extra), /계속 허용할 수 없는/);
+
+  // 매번 묻는 종류가 섞였거나, 앞 버전의 훅이 종류를 보내지 않은 것
+  for (const [command, kinds] of [['rm -rf ../x', [null]], ['npm i -g x && rm -rf ../x', ['npm -g install', null]], ['old', undefined], ['none', []]]) {
+    const card = ask(command, kinds);
+    assert.equal(h.store.get('approvals', card.id).body.canRemember, false, command);
+    assert.throws(() => decide(h.hub, card.id, { approve: true, remember: true }), /계속 허용할 수 없는/);
+    assert.equal(h.store.get('approvals', card.id).status, 'pending', '거절해도 카드는 그대로다');
+    decide(h.hub, card.id, { approve: true });
+    assert.equal(ask(command, kinds).decision, 'allow');
+    assert.equal(ask(command, kinds).decision, 'pending', '매번 묻는다');
+  }
+});
+
+test('계속 허용은 이미 떠 있는 다른 명령을 함께 풀지 않고, 턴을 끝낸 뒤 눌러도 이어진다', () => {
+  const h = makeHub();
+  const { lead, ask } = dangerous(h, '가');
+  const waiting = ask('npm i -g y', ['npm -g install']);
+  const pressed = ask('npm i -g x', ['npm -g install']);
+  detachDanger(h.hub, waiting.id); detachDanger(h.hub, pressed.id);
+  h.end(lead);
+  decide(h.hub, pressed.id, { approve: true, remember: true });
+  assert.equal(h.store.get('approvals', waiting.id).status, 'pending');
+  assert.match(h.prompt(lead), /\[승인됨\] 명령 `npm i -g x`/);
+  assert.equal(ask('npm i -g x', ['npm -g install']).decision, 'allow');
+  assert.equal(ask('npm i -g y', ['npm -g install']).decision, 'pending', '사용자가 그 카드에 직접 답한다');
+  assert.equal(ask('npm i -g z', ['npm -g install']).decision, 'allow');
 });
 
 test('같은 호출 번호로 다시 온 도구 호출은 한 번만 처리한다', () => {

@@ -1,5 +1,6 @@
 {
   "port": 4327,
+  "remote": "",
   "tickMs": 1000,
   "sweepMs": 5000,
   "limitProbeMs": 900000,
@@ -7,6 +8,8 @@
   "limitStaggerMs": 4000,
   "retryDelayMs": 5000,
   "stallIdleMs": 900000,
+  "stallCommandMs": 1500000,
   "codexHoldMs": 60000,
-  "confirmPollMs": 20000
+  "confirmPollMs": 20000,
+  "copyCheckMs": 1800000
 }

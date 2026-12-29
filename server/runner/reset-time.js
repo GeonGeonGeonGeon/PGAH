@@ -13,6 +13,9 @@ function today(now, timeZone) {
   return [year, month - 1, day];
 }
 
+// 충전 시각 바로 뒤에 읽은 글은 방금 지난 그 시각을 말한다. 다음 날로 보면 하루를 더 기다린다. 지난 시각을 받은 limits.js 는 시각을 모르는 것으로 보고 하나씩 시험한다
+const JUST_PASSED_MS = 10 * 60_000;
+
 export function parseReset(text, now) {
   const epoch = text.match(/\|(\d{10})\b/);
   if (epoch) return Number(epoch[1]) * 1000;
@@ -30,9 +33,9 @@ export function parseReset(text, now) {
   if (monthName) {
     const month = MONTHS.indexOf(monthName.toLowerCase());
     if (month < 0) return null;
-    const at = zoned([Number(year ?? thisYear), month, Number(day), hours, Number(minute ?? 0)], timeZone);
-    return at < now - 86_400_000 && !year ? zoned([thisYear + 1, month, Number(day), hours, Number(minute ?? 0)], timeZone) : at;
+    const inYear = (value) => zoned([value, month, Number(day), hours, Number(minute ?? 0)], timeZone);
+    return year ? inYear(Number(year)) : [-1, 0, 1].map((shift) => inYear(thisYear + shift)).find((at) => at >= now - 86_400_000);
   }
-  const at = zoned([thisYear, thisMonth, thisDay, hours, Number(minute ?? 0)], timeZone);
-  return at > now ? at : zoned([thisYear, thisMonth, thisDay + 1, hours, Number(minute ?? 0)], timeZone);
+  // 자정이나 해가 막 바뀌었으면 방금 지난 시각은 어제나 지난해의 것이다. 앞의 것부터 본다
+  return [-1, 0, 1].map((shift) => zoned([thisYear, thisMonth, thisDay + shift, hours, Number(minute ?? 0)], timeZone)).find((at) => at > now - JUST_PASSED_MS);
 }

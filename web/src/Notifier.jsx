@@ -1,6 +1,7 @@
 // 답할 것이 새로 생기면 알린다: 화면 카드, 탭이 가려져 있으면 브라우저 알림과 소리. 탭 제목의 개수도 여기서 고친다.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { isTouch } from './narrow.js';
 import { currentRoute, useRoute } from './route.js';
 import { useHub } from './store.js';
 import { dismiss, toast, toasts } from './toasts.js';
@@ -24,11 +25,12 @@ function beep() {
 }
 let allowed = true;
 // 브라우저 알림 허락은 무언가를 누른 때에만 물을 수 있다
-export function askPermission() { if (allowed && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }
+// 휴대폰의 브라우저는 이 방식의 알림을 띄우려 하면 오류를 내므로 묻지도 띄우지도 않는다
+export function askPermission() { if (allowed && !isTouch() &&'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }
 
 const title = (todo) => (todo.kind === 'done' ? '결과가 왔습니다' : todo.kind === 'failure' ? '실패했습니다' : '답할 것이 생겼습니다');
 
-const HOME_MS = 8000; // 홈에는 같은 줄이 목록에 바로 생기므로 카드는 잠깐만 보인다
+const HOME_MS = 8000; // 홈에는 같은 줄이 목록에 바로 생기므로 카드는 잠깐만 보인다. 휴대폰에서는 카드가 위쪽 단추를 가리고, 남은 수는 아래 '답할 것' 에 보인다
 export function Notifier() {
   const { state } = useHub();
   const list = useSyncExternalStore(toasts.subscribe, toasts.get);
@@ -47,8 +49,8 @@ export function Notifier() {
     const { view, id } = currentRoute();
     for (const todo of fresh) {
       const text = `${todo.issue}\n${todo.label} · ${todo.text}`;
-      if (notify.card && (document.hidden || id !== todo.issueId)) toast({ title: title(todo), text, tone: todo.kind === 'failure' ? 'error' : 'need', ms: view === 'home' && !document.hidden ? HOME_MS : 0, todo: todo.key, issueId: todo.issueId, key: todo.key, actions: [{ label: '열기', primary: true, run: () => openTodo(todo) }, { label: '나중에' }] });
-      if (document.hidden && notify.browser && 'Notification' in window && Notification.permission === 'granted') {
+      if (notify.card && (document.hidden || id !== todo.issueId)) toast({ title: title(todo), text, tone: todo.kind === 'failure' ? 'error' : 'need', ms: isTouch() || (view === 'home' && !document.hidden) ? HOME_MS : 0, todo: todo.key, issueId: todo.issueId, key: todo.key, actions: [{ label: '열기', primary: true, run: () => openTodo(todo) }, { label: '나중에' }] });
+      if (document.hidden && notify.browser && !isTouch() &&'Notification' in window && Notification.permission === 'granted') {
         const card = new Notification(title(todo), { body: text, tag: todo.key });
         card.onclick = () => { window.focus(); openTodo(todo); card.close(); };
       }

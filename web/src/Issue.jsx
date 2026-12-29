@@ -1,5 +1,5 @@
 // 문제 화면: 제목 줄, 진행 점, 오너와의 대화, 입력칸, 오른쪽 패널(조직도·변경 파일).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { useActions } from './actions.js';
 import { call } from './api.js';
@@ -8,8 +8,9 @@ import { Composer, Main } from './Composer.jsx';
 import { STEPS } from './format.js';
 import { MemoryCards } from './MemoryCards.jsx';
 import { Messages } from './Messages.jsx';
+import { useNarrow, usePanel } from './narrow.js';
 import { AssignmentDialog } from './Org.jsx';
-import { Keyed, Top, Usage } from './parts.jsx';
+import { Blocker, Keyed, Mark, Progress, Top, Usage, Worked, toneOf } from './parts.jsx';
 import { Base } from './Rich.jsx';
 import { RightPanel } from './RightPanel.jsx';
 import { go, issuePath } from './route.js';
@@ -18,10 +19,35 @@ import { useStored, writeStored } from './stored.js';
 import { toast } from './toasts.js';
 import { WANT, settle } from './todos.js';
 
-function Steps({ step, skipped }) {
+// 다섯 단계 가운데 온 자리에는 점 대신 상태 모양을 둔다. 기다리거나 답할 것이 있으면 단계 이름 옆에 그 상태도 적는다.
+// 아랫줄에는 지금 도는 중인지, 멈춰 있다면 무엇을 기다리는지, 막고 있는 작업이 무엇인지 적는다
+function Steps({ view }) {
+  const { step, skipped, mark, progress, why, blocker, assignments } = view;
   const look = (index) => (index === step ? 'now' : index > step ? undefined : skipped.includes(index) ? 'skip' : 'done');
-  return <div className="steps" role="img" aria-label={`진행: ${STEPS[step] ?? '모두 끝남'}`}>{STEPS.map((name, index) => <span key={name} className={look(index)} title={look(index) === 'skip' ? '이 문제에서는 거치지 않은 단계입니다' : undefined}><i />{name}</span>)}</div>;
+  const here = STEPS[step] ?? '모두 끝남';
+  const state = step < STEPS.length && progress !== here && progress ? progress : null;
+  // '완료 · 완료대기' 처럼 겹치면 상태만 적는다
+  const name = !state ? here : state.startsWith(here) ? '' : `${here} · `;
+  // 내 답을 기다리는 동안에도 다른 배정은 돌 수 있다
+  const others = mark !== 'run' && assignments.some((item) => item.status === 'running' && item.mark === 'run');
+  return (
+    <div className="steps">
+      <div className="points" role="img" aria-label={`진행: ${here}${state ? `, ${state}` : ''}`}>{STEPS.map((title, index) => (index === step
+        ? <span key={title} className="now"><Mark is={mark} /><span>{name}{state && <b className={toneOf(mark)}>{state}</b>}</span></span>
+        : <span key={title} className={look(index)} title={look(index) === 'skip' ? '이 문제에서는 거치지 않은 단계입니다' : undefined}><i />{title}</span>))}</div>
+      <Worked of={view.issue} />
+      {mark === 'run' ? <div className="state tone-run">AI가 지금 일하고 있습니다</div> : (why || others) && <div className="state">{why && <><b className={toneOf(mark)}>{progress}</b> · {why}</>}{others && <span className="tone-run">{why && ' · '}다른 일은 계속 돌고 있습니다</span>}</div>}
+      {blocker && <Blocker of={blocker} />}
+    </div>
+  );
 }
+
+// 결과 바로 아래에서 확인하고 끝낸다. 단축키 힌트와 초점은 위쪽 '완료' 단추가 맡는다
+const Finish = ({ onComplete }) => (
+  <section className="said" aria-label="완료대기">
+    <div className="box review"><h3>결과를 확인했으면 완료를 눌러 주세요</h3><div className="quiet">고칠 것이 있으면 아래에 이어서 말하면 됩니다.</div><div className="acts"><Button size="sm" variant="primary" label="완료" onClick={onComplete} /></div></div>
+  </section>
+);
 
 const NEAR = 80;
 // 열면 마지막 답변의 첫머리가 보이게 하고, 맨 아래를 보고 있을 때만 새 말을 따라간다
@@ -50,7 +76,10 @@ export function Issue({ id }) {
   const { state } = useHub();
   const [want] = useStored(WANT, null);
   const [detail, setDetail] = useState(null);
+  const narrow = useNarrow();
+  const [, hideRight] = usePanel('right');
   const issue = view?.issue;
+  const base = useMemo(() => ({ projectId: issue?.projectId ?? null, dir: '' }), [issue?.projectId]);
   const last = view?.messages?.at(-1)?.id;
   const [chat, onScroll] = useFollow(id, Boolean(issue), last);
 
@@ -64,7 +93,9 @@ export function Issue({ id }) {
   useEffect(() => {
     if (want?.issueId !== id || !issue) return;
     const done = want.key.startsWith('done:');
-    const target = done ? document.querySelector('[data-complete]') : document.querySelector(`[data-todo="${CSS.escape(want.key)}"] [data-first]`);
+    // 의견을 쓰던 카드에는 첫 단추가 없다. 그대로 두면 칸을 닫은 뒤 다른 곳에 쓰던 초점을 빼앗는다
+    const card = document.querySelector(`[data-todo="${CSS.escape(want.key)}"]`);
+    const target = done ? document.querySelector('[data-complete]') : card?.querySelector('[data-first]') ?? card?.querySelector('.form textarea');
     if (!target && view.todos.some((todo) => todo.key === want.key)) return;
     if (!done) target?.closest('[data-todo]').scrollIntoView({ block: 'nearest' });
     target?.focus({ preventScroll: true });
@@ -73,6 +104,7 @@ export function Issue({ id }) {
 
   const open = issue?.status === 'open';
   const isDone = view?.todos?.some((todo) => todo.kind === 'done');
+  const isReview = open && (view.mark === 'review' || isDone);
   const complete = () => settle(id, () => call(`/issues/${id}/complete`, {}), { home: true });
   const reopen = () => act(() => call(`/issues/${id}/reopen`, {}));
   const stop = () => act(() => call(`/issues/${id}/stop`, {}));
@@ -83,17 +115,18 @@ export function Issue({ id }) {
 
   if (!view || view.error) return <Main of={id}><Top title={view?.error ? '열 수 없습니다' : '여는 중'}><Usage /></Top><div className="body quiet">{view?.error}</div></Main>;
   const project = state.projects.find((item) => item.id === issue.projectId);
-  const placeholder = !open ? '이어서 말하면 이 문제가 다시 열립니다' : view.mark === 'lim' ? '지금 보내면 충전 뒤에 전달됩니다' : view.questions.length ? '직접 써서 답해도 됩니다' : view.mark === 'run' ? '오너에게 말하기 · 실행 중에도 보낼 수 있습니다 (Ctrl+Enter 는 새 문제로)' : '오너에게 말하기 (Ctrl+Enter 는 새 문제로)';
+  const apart = narrow ? '' : ' (Ctrl+Enter 는 새 문제로)';
+  const placeholder = !open ? '이어서 말하면 이 문제가 다시 열립니다' : view.mark === 'lim' ? '지금 보내면 충전 뒤에 전달됩니다' : view.questions.length ? '직접 써서 답해도 됩니다' : view.mark === 'run' ? `오너에게 말하기 · 실행 중에도 보낼 수 있습니다${apart}` : `오너에게 말하기${apart}`;
   return (
-    <Base.Provider value={{ projectId: issue.projectId, dir: '' }}>
+    <Base.Provider value={base}>
       <Main of={id}>
-        <Top mark={view.mark} title={issue.title}>
-          {issue.heldAt && <span className="quiet">보류함</span>}<Usage />
+        <Top mark={view.mark} no={issue.id} title={issue.title}>
+          {issue.heldAt && <span className="quiet">보류함</span>}<Progress of={view} />{narrow ? <span className="push"><Button size="sm" label={`조직도 · 파일 ${view.fileCount}`} onClick={() => hideRight(false)} /></span> : <Usage />}
           {view.canStop && <Button size="sm" label="중단" tooltip="담당과 작업자를 모두 멈춥니다" onClick={stop} />}
-          {open ? <Keyed id="complete"><Button data-complete size="sm" variant={isDone ? 'primary' : 'secondary'} label="완료" onClick={complete} /></Keyed> : <Button size="sm" label="완료 취소" onClick={reopen} />}
+          {open ? <Keyed id="complete"><Button data-complete size="sm" variant={isReview ? 'primary' : 'secondary'} label="완료" onClick={complete} /></Keyed> : <Button size="sm" label="완료 취소" onClick={reopen} />}
         </Top>
-        <Steps step={view.step} skipped={view.skipped} />
-        <div className="chat" ref={chat} onScroll={onScroll} tabIndex={-1} data-scroll><Messages view={view} onDetail={setDetail} />{open && <Cards view={view} />}<MemoryCards view={view} /></div>
+        <Steps view={view} />
+        <div className="chat" ref={chat} onScroll={onScroll} tabIndex={-1} data-scroll><Messages view={view} onDetail={setDetail} />{isReview && <Finish onComplete={complete} />}{open && <Cards view={view} />}<MemoryCards view={view} /></div>
         <Composer key={id} of={id} project={project} placeholder={placeholder} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />
       </Main>
       <RightPanel view={view} onDetail={setDetail} />

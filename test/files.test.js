@@ -72,9 +72,9 @@ test('엑셀·워드·파워포인트를 글과 그림으로 푼다', async (t) 
   const deck = await textOf(t, '발표.pptx', {
     'ppt/presentation.xml': '<p:presentation><p:sldIdLst><p:sldId id="1" r:id="b"/><p:sldId id="2" r:id="a"/></p:sldIdLst></p:presentation>',
     'ppt/_rels/presentation.xml.rels': rels(['a', 'slide', 'slides/slide1.xml'], ['b', 'slide', 'slides/slide2.xml']),
-    'ppt/slides/slide1.xml': '<p:sld><a:p><a:t>둘째</a:t></a:p></p:sld>', 'ppt/slides/slide2.xml': '<p:sld><a:p><a:t>첫째</a:t></a:p></p:sld>',
+    'ppt/slides/slide1.xml': '<p:sld><a:p><a:t>둘째</a:t></a:p></p:sld>', 'ppt/slides/slide2.xml': '<p:sld><a:p><a:t>첫째</a:t><a:br><a:rPr lang="ko-KR"/></a:br><a:t>아랫줄</a:t></a:p></p:sld>',
   });
-  assert.match(deck.texts[0], /슬라이드 1\n첫째[\s\S]*슬라이드 2\n둘째/);
+  assert.match(deck.texts[0], /슬라이드 1\n첫째\n아랫줄[\s\S]*슬라이드 2\n둘째/);
 
   const broken = await new Attachments(folder(t)).save(from('엑셀이 아님'), '깨짐.xlsx');
   assert.match(broken.error, /zip 형식이 아님/);

@@ -5,7 +5,7 @@ const base = (file) => String(file).replace(/\\/g, '/').split('/').pop();
 const cut = (text, max) => { const flat = String(text).replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max)}…` : flat; };
 
 const HUB = {
-  find_issues: '비슷한 문제 찾기', save_issue: '문제 카드 적기', propose_plan: '계획 올리기', propose_agent: '새 담당 제안하기', raise_failure: '실패 알리기', ask_user: '질문 올리기',
+  find_issues: '비슷한 문제 찾기', save_issue: '문제 카드 적기', split_issue: '새 문제로 떼어 내기',propose_plan: '계획 올리기', propose_agent: '새 담당 만들기', edit_agent: '담당 정보 고치기', read_memories: '담당들의 기억 보기', split_agent: '담당 나누기', move_memories: '기억 옮기기', stop_assignment: '맡긴 일 멈추기', edit_assignment: '맡긴 일 고치기', rerun_assignment: '맡긴 일 다시 실행하기', raise_failure: '실패 알리기', ask_user: '질문 올리기',
   delegate: '일 나눠 맡기기', report: '보고하기', ask_up: '위에 묻기', answer: '질문에 답하기', accept: '보고 받아들이기', send_back: '되돌려 보내기', read_report: '보고 원문 읽기', use_tool: '등록된 툴 쓰기', suggest_memory: '기억할 것 제안하기', find_memory: '지난 기억 찾기',
 };
 const ACTS = {

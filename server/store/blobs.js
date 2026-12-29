@@ -17,7 +17,8 @@ export class Blobs {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const temp = `${file}.${process.pid}.${crypto.randomUUID()}`;
       fs.writeFileSync(temp, buffer);
-      fs.renameSync(temp, file);
+      // 다른 실행이 같은 내용을 방금 넣고 읽는 중이면 바꿀 수 없다. 내용이 같으니 그것을 쓴다
+      try { fs.renameSync(temp, file); } catch (error) { fs.rmSync(temp, { force: true }); if (!fs.existsSync(file)) throw error; }
     }
     return hash;
   }

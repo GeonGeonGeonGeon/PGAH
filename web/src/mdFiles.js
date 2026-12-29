@@ -9,7 +9,8 @@ let picked = null; // 지금 보는 파일의 번호
 const listeners = new Set();
 const tell = () => { value = { list, picked }; for (const listener of listeners) listener(); };
 let value = { list, picked };
-export const useMdFiles = () => useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => value);
+const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
+export const useMdFiles = () => useSyncExternalStore(subscribe, () => value);
 
 const wait = (request) => new Promise((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
 let base = null;
@@ -44,7 +45,9 @@ export async function pickMd(id) {
   picked = id;
   tell();
   const fresh = await read(file);
-  list = list.map((item) => (item.id === id ? fresh : item));
+  // 읽는 사이에 목록에서 뺐으면 다시 저장하지 않는다
+  if (!list.some((item) => item.id === id)) return;
+  list =list.map((item) => (item.id === id ? fresh : item));
   tell();
   save(fresh);
 }
@@ -66,15 +69,22 @@ async function addHandle(handle) {
 }
 const isMd = (name) => /\.(md|markdown)$/i.test(name);
 
+// 휴대폰의 브라우저에는 파일 손잡이가 없다. 보통의 파일 고르기로 내용만 읽는다
+function pickPlain() {
+  const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+  input.onchange = () => addPlain([...input.files].map((file) => ({ file })));
+  input.click();
+}
 export async function openPicker() {
+  if (!window.showOpenFilePicker) { pickPlain(); return; }
   let handles;
   try { handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: 'md 파일', accept: { 'text/markdown': ['.md', '.markdown'] } }] }); } catch (error) { if (error.name !== 'AbortError') problem(error.message); return; }
   await loadMdFiles();
   for (const handle of handles) await addHandle(handle);
 }
 // 끌어다 놓기. 파일 손잡이는 이벤트가 끝나기 전에 모두 받아 두어야 한다
-export async function dropMd(dataTransfer) {
-  const items = [...dataTransfer.items].filter((item) => item.kind === 'file').map((item) => ({ file: item.getAsFile(), handle: item.getAsFileSystemHandle?.() }));
+export const dropMd = (dataTransfer) => addPlain([...dataTransfer.items].filter((item) => item.kind === 'file').map((item) => ({ file: item.getAsFile(), handle: item.getAsFileSystemHandle?.() })));
+async function addPlain(items) {
   await loadMdFiles();
   let skipped = 0;
   for (const { file, handle } of items) {

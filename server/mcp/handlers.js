@@ -1,20 +1,31 @@
 // 허브 도구 처리. 호출한 배정은 실행 토큰으로 알아내고, AI 가 적은 번호는 자기 바로 아래 것인지 확인한다(6장).
-import { LABEL, RuleError, childrenOf, descendantsOf, isActive, move, projectOf } from '../core/states.js';
+import { LABEL, RuleError, childrenOf, descendantsOf, isActive, labelsOf, move, projectOf, rootOf, unsettledOf } from '../core/states.js';
 import { post, wake } from '../core/inbox.js';
 import { normalizePaths, outsideOf, overlaps } from '../core/paths.js';
-import { pendingOf, requestApproval, withdraw } from '../core/approvals.js';
+import { manyLeads, pendingOf, requestApproval, startPlan, startedPlans, withdraw } from '../core/approvals.js';
+import { addAgent, agentName, editAgent, moveMemories, splitAgent } from '../core/control.js';
 import { addItem, answerItem, askedTo, askedToUser, closeByWords, nextRuleId, openItems, parseTag, tag } from '../core/questions.js';
 import { lastReport, verifyChecks } from '../core/evidence.js';
 import { isTestCommand } from '../shared/commands.js';
 import { MAX_SEND_BACKS, reportText } from '../core/prompt.js';
 import { compareFiles } from '../core/changes.js';
-import { findIssues, mergeInto } from '../core/issues.js';
-import { findMemory, forgotMemory, suggest } from '../core/memory.js';
-import { repair, toolsForRole, validate } from './schemas.js';
+import { besideText, waitsOf } from '../core/seats.js';
+import { OUTPUT, lostText, markTold, mustHear } from '../core/keep.js';
+import { findIssues, mergeInto, splitOff } from '../core/issues.js';
+import { checkRevive, editOrder, heldByUser, rerunOrder, stopOrder, stoppedAlone, stoppedByUser, tellUser } from '../core/orders.js';
+import { orderedTarget } from '../core/foreign.js';
+import { agentsOf, callAgent, findMemory, forgotMemory, memoriesPage, suggest } from '../core/memory.js';
+import { dropNulls, repair, toolsForRole, validate } from './schemas.js';
 import { beginTool, endTool } from './registered.js';
 import { canSettleFinding } from '../core/verify.js';
+import { issueText, projectText } from '../core/overview.js';
+import { folderOf } from '../core/areas.js';
 
-const END_TURN = '이제 턴을 끝내세요. 결과가 오면 허브가 깨웁니다';
+// 위험이 없는데 빈칸으로 두지 않고 '없음' 이라고 적는 모델이 있다
+const NO_RISK = /^((특별한 |별다른 )?(위험(은|이)? ?)?(없음|없다|없습니다)|none|no|n\/a|-)?\.?$/i;
+const BLOCKED = '다른 배정이 고치는 중이라 막힌 파일이 남았습니다';
+const LOST = '살펴본 뒤 report 를 다시 부르세요';
+const END_TURN ='이제 턴을 끝내세요. 결과가 오면 허브가 깨웁니다';
 
 function child(ctx, id) {
   const found = childrenOf(ctx.hub, ctx.me.id).find((item) => item.id === id);
@@ -22,13 +33,27 @@ function child(ctx, id) {
   return found;
 }
 
-// 배정 내용 확인. 위에서 받은 경로와 규칙을 벗어나지 못한다
-function checkAssignments({ hub, me, issue, project }, list) {
-  const lastWord = hub.store.one("SELECT max(created_at) AS at FROM messages WHERE issue_id = ? AND sender = 'user' AND json_extract(meta_json, '$.approvalId') IS NULL", issue.id).at ?? 0;
-  const stopped = hub.store.all("SELECT * FROM assignments WHERE issue_id = ? AND cancelled_by = 'user' AND ended_at >= ?", issue.id, lastWord);
+function agentNamed(hub, project, name) {
+  const found = hub.store.one('SELECT * FROM agents WHERE project_id = ? AND name = ?', project.id, name.trim());
+  if (!found) throw new RuleError(`'${name}' 담당이 없습니다. 명단에 있는 이름을 그대로 적으세요`);
+  return found;
+}
+// 기억 정리안을 거둔 것은 사용자가 보던 카드가 사라지는 일이라 함께 알린다
+const droppedTidy = (count) => (count ? ' · 승인을 기다리던 기억 정리안은 목록이 달라져 거뒀습니다' : '');
+
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
+
+// 배정 내용 확인. 위에서 받은 경로와 규칙을 벗어나지 못한다. target 은 고치거나 다시 실행할 배정(recheck), from 은 다른 문제에서 사용자가 시킨 말(ordered)
+function checkAssignments({ hub, me, issue, project, from }, list, target = null) {
+  const active = Boolean(target && isActive(target));
+  // 하던 일을 고치는 것은 그 아래에서 사용자가 멈춘 작업자의 일을 다시 맡기는 것이 아니다
+  const own = active ? descendantsOf(hub, target.id).map((below) => below.id) : [];
+  const stopped = stoppedByUser(hub, issue.id, from).filter((old) => !own.includes(old.id));
+  // 멈춘 일과 따로 돌던 배정은 이미 맡은 경로가 겹쳐도 다른 일이다. 새로 넣는 경로만 견준다
+  const apart = (old) => target && (active || !stoppedAlone(old));
   return list.map((given) => {
     const item = { ...given, rules: given.rules.map((rule) => /^R\d+/.exec(rule.trim())?.[0] ?? rule) };
-    const paths = normalizePaths(item.paths, project.path);
+    const paths = normalizePaths(item.paths, folderOf(hub, me));
     const name = item.to.trim();
     if (!item.readOnly && !paths.length) throw new RuleError(`${name}: 고칠 경로(paths)를 적거나 readOnly 로 하세요`);
     if (me.read_only && me.role === 'lead' && !item.readOnly) throw new RuleError(`${name}: 조사 배정 아래에는 readOnly 배정만 만들 수 있습니다`);
@@ -42,9 +67,18 @@ function checkAssignments({ hub, me, issue, project }, list) {
     let agentId = null;
     if (me.role === 'owner') {
       agentId = hub.store.one('SELECT id FROM agents WHERE project_id = ? AND name = ?', project.id, name)?.id;
-      if (!agentId) throw new RuleError(`'${name}' 담당이 없습니다. 명단에 있는 담당에게 맡기거나 propose_agent 로 제안해 승인을 받으세요`);
+      if (!agentId) throw new RuleError(`'${name}' 담당이 없습니다. 명단에 있는 담당에게 맡기거나 propose_agent 로 만드세요`);
     }
-    const again = stopped.find((old) => (old.parent_id === me.id && old.name === name) || (!item.readOnly && !old.read_only && overlaps(old.paths, paths)));
+    // 담당은 여러 일을 맡으므로, 멈춘 일과 고칠 경로가 겹치지 않으면 다른 일이다. 조사는 견줄 경로가 없어 이름으로 본다
+    const writes = (old) => !item.readOnly && !old.read_only;
+    // 경로로는 다른 일이어도, 멈춘 일의 목표를 그대로 옮겨 오면 되살리는 것이다
+    const copied = (old) => writes(old) && overlaps(old.paths, paths) && item.goal !== target?.goal && flat(item.goal) === flat(old.goal);
+    const again = stopped.find((old) => {
+      // 담당은 받은 경로 안에서 작업자를 나눈다. 옆 담당의 멈춘 일과 경로가 겹쳐도 이 담당의 일이고, 제 작업자가 멈춘 일만 견준다
+      if (me.role !== 'owner' && old.parent_id !== me.id) return copied(old);
+      if (apart(old)) return (writes(old) && overlaps(old.paths, outsideOf(target.paths, paths))) || copied(old);
+      return (writes(old) && overlaps(old.paths, paths)) || (old.parent_id === me.id && old.name === name && !(me.role === 'owner' && writes(old)));
+    });
     if (again) throw new RuleError(`${name}: 사용자가 멈춘 일(#${again.id})입니다. 사용자가 새로 지시하기 전에는 다시 맡길 수 없습니다`);
     // 테스트·빌드 명령은 검사됨까지만 인정하므로 그보다 높게 요구하면 채울 수 없다
     const checks = item.checks.map((check) => (check.minLevel === '실행됨' && check.command && isTestCommand(check.command) ? { ...check, minLevel: '검사됨' } : check));
@@ -52,25 +86,73 @@ function checkAssignments({ hub, me, issue, project }, list) {
   });
 }
 
-const L2_ONE = 'L2 는 담당 한 명에게 배정 하나로 맡깁니다. 배정들을 하나로 합쳐 지금 다시 부르세요. 작업자로 나누는 것은 그 담당이 합니다. 담당이 여럿이면 L3 입니다';
+const L2_ONE = 'L2 는 담당 한 명에게 맡깁니다. 한 담당에게 배정을 여러 개 주는 것은 됩니다. 진행 중인 담당까지 세어 여럿이면 propose_plan 으로 L3 계획을 올리세요';
+const APART = '사용자가 새로 시킨 말이고 지금 일과 따로 할 수 있으면 split_issue 로 떼어 내세요. 새 문제에서 바로 시작합니다';
+const activeLeads = (hub, id) => childrenOf(hub, id).filter((item) => item.role === 'lead' && isActive(item));
 
 const created = (ids, list) => `배정했습니다: ${ids.map((id, index) => `#${id} ${list[index].to}`).join(', ')}. ${END_TURN}`;
 
-// 오너의 배정이 지금 단계와 승인받은 계획에 맞는지
-function checkLevel({ hub, me, issue }, list) {
+// 오너의 배정이 지금 단계와 올린 계획에 맞는지. begun 은 있던 배정을 다룰 때 이미 시작을 허락받은 경로(begunOf)
+function checkLevel({ hub, me, issue }, list, begun = null) {
   const writing = list.filter((item) => !item.readOnly);
   if (writing.length && !issue.rules.length) throw new RuleError('먼저 save_issue 로 지킬 규칙을 적으세요');
-  const busy = childrenOf(hub, me.id).filter(isActive);
+  // 검증자는 담당이 아니다. 검증하는 동안 온 말도 담당에게 맡길 수 있다
+  const active = activeLeads(hub, me.id);
+  const many = manyLeads([...list, ...active]);
+  const refuse = (text) => { throw new RuleError(active.length ? `${text}. ${APART}` : text); };
   if (issue.level === 'L0') {
     if (writing.length) throw new RuleError('L0 은 파일을 고치지 않습니다. 고쳐야 하면 save_issue 로 단계를 올리세요');
-    if (list.length + busy.length > 1) throw new RuleError('L0 조사는 담당 한 명에게만 맡깁니다');
+    if (many) refuse('L0 조사는 담당 한 명에게만 맡깁니다');
   } else if (issue.level === 'L1') {
-    if (list.length + busy.length > 1) throw new RuleError('L1 은 담당 한 명이 합니다. 나눠야 하면 propose_plan 으로 L2·L3 승인을 받으세요');
+    if (many) refuse('L1 은 담당 한 명이 합니다. 담당이 더 필요하면 propose_plan 으로 L3 계획을 올리세요');
   } else {
-    if (issue.level === 'L2' && list.length + busy.length > 1) throw new RuleError(L2_ONE);
-    if (issue.plan?.level !== issue.level) throw new RuleError(`${issue.level} 은 계획 승인이 먼저입니다. propose_plan 을 쓰세요`);
-    const outside = outsideOf(issue.plan.paths, writing.flatMap((item) => item.paths));
-    if (outside.length) throw new RuleError(`승인받은 경로 밖입니다: ${outside.join(', ')}. propose_plan 으로 다시 승인을 받으세요`);
+    if (issue.level === 'L2' && many) refuse(L2_ONE);
+    // 단계만 올리고 새 계획은 아직 시작하지 않았어도, 이미 시작한 경로 안에서는 하던 배정을 다룬다
+    const planned = issue.plan?.level === issue.level;
+    const outside = outsideOf([...(planned ? issue.plan.paths : []), ...(begun ?? [])], writing.flatMap((item) => item.paths));
+    if (!planned && (!begun || outside.length)) refuse(`${issue.level} 은 계획이 먼저입니다. propose_plan 을 쓰세요`);
+    if (outside.length) refuse(`계획에 적은 경로 밖입니다: ${outside.join(', ')}. propose_plan 으로 그 경로의 계획을 올리세요`);
+  }
+}
+
+// 오너가 멈추고 고치고 다시 실행할 수 있는 배정: 이 문제의 담당과 작업자, 그리고 사용자가 시켰으면 다른 문제의 것도. 검증자는 오너의 결과를 따로 보는 것이라 오너가 다루지 못한다.
+// place 는 내용을 확인할 자리다. 다른 문제의 배정이면 그 문제의 카드와 계획으로 본다. 이 문제의 것으로 보면 그쪽에서 받은 승인을 비켜 간다
+function ordered(ctx, id, message) {
+  const { hub, me, issue } = ctx;
+  if (hub.store.get('assignments', id)?.issue_id !== issue.id) {
+    const { target, home, said } = orderedTarget(hub, { issue, root: me, id, message });
+    const from = { issue, said, word: message.trim().toUpperCase() };
+    return { target, from, place: { ...ctx, issue: home, me: rootOf(hub, home.id), from } };
+  }
+  const target = descendantsOf(hub, me.id).find((item) => item.id === id);
+  if (!target) throw new RuleError(`#${id} 은 이 문제의 배정이 아닙니다`);
+  if (target.role === 'verifier') throw new RuleError(`#${id} 은 허브가 띄운 검증자라 멈추거나 고칠 수 없습니다. 끝나면 허브가 알립니다`);
+  return { target, from: null, place: ctx };
+}
+// 작업자의 보고는 나눠 준 담당이 살핀다. 오너는 바로 아래 배정만 받거나 되돌려 보내므로 담당을 거치게 한다
+function underLead(hub, target) {
+  if (target.role !== 'worker') return null;
+  const lead = hub.store.get('assignments', target.parent_id);
+  return isActive(lead) ? `담당 #${lead.id} ${lead.name} 이 그 보고를 살핍니다. 바꿀 것이 있으면 edit_assignment 로 #${lead.id} 의 내용을 고치세요`
+    : `보고를 살필 담당 #${lead.id} ${lead.name} 이 '${LABEL[lead.status]}' 상태입니다. 더 할 것이 있으면 rerun_assignment 로 #${lead.id} 을 다시 실행하세요`;
+}
+const AWAY ='결과는 그 문제의 오너가 받고 그쪽 대화에 남습니다. 이 문제에서 더 할 일이 없으면 report 로 사용자에게 알리세요';
+
+// 새 계획이 시작되면 카드에는 그 계획만 남는다. 있던 배정은 앞서 시작한 계획의 경로와 그 배정이 이미 맡은 경로도 함께 본다
+const begunOf = ({ hub, issue }, target) => [...target.paths, ...startedPlans(hub, issue.id).flatMap((plan) => plan.body.paths)];
+
+// 고친 내용이나 다시 실행할 내용을 새로 맡길 때와 똑같이 확인한다. 작업자의 것은 나눠 준 담당이 맡기는 것으로 본다
+function recheck(ctx, target, patch = {}) {
+  const parent = ctx.hub.store.get('assignments', target.parent_id);
+  const now = { to: target.name, goal: target.goal, rules: target.rules, context: target.context, paths: target.paths, readOnly: Boolean(target.read_only), checks: target.checks };
+  try {
+    const [item] = checkAssignments({ ...ctx, me: parent }, [{ ...now, ...patch }], target);
+    if (parent.role === 'owner') checkLevel(ctx, [item], begunOf(ctx, target));
+    return item;
+  } catch (error) {
+    if (!(error instanceof RuleError) || !ctx.from) throw error;
+    // 위의 글은 자기 문제를 고치는 오너에게 하는 말이라, 그대로 두면 이 문제의 카드나 계획을 고치게 된다
+    throw new RuleError(`문제 #${ctx.issue.id} 의 카드와 계획에 맞지 않습니다: ${error.message}\n그쪽의 규칙·단계·계획은 여기서 바꿀 수 없습니다. 맞게 줄여 다시 부르거나, 꼭 필요하면 사용자에게 문제 #${ctx.issue.id} 의 대화에서 말해 달라고 하세요`);
   }
 }
 
@@ -79,14 +161,11 @@ function ownerDelegate(ctx, list) {
   return created(ctx.hub.createAssignments(ctx.me, list), list);
 }
 
-function leadDelegate(ctx, list) {
-  const { hub, me, issue } = ctx;
-  if (['L2', 'L3'].includes(issue.level) && issue.plan) return created(hub.createAssignments(me, list), list);
-  if (issue.level === 'L0') throw new RuleError('조사 배정은 나누지 않고 직접 합니다');
+// 담당은 받은 경로 안에서 승인 없이 나눈다. 벗어나는 것은 checkAssignments 가 막는다
+function leadDelegate({ hub, me }, list) {
+  // 앞 버전이 올린 나누기 승인이 남아 있을 수 있다. 뒤늦게 승인되면 같은 일이 두 번 시작된다
   withdraw(hub, me.id, ['split']);
-  const text = [`${me.name} 담당이 일을 나누려 합니다`, ...list.map((item) => `- ${item.to}: ${item.goal} (${item.readOnly ? '읽기만' : item.paths.join(', ')})`)].join('\n');
-  requestApproval(hub, { assignment: me, run: ctx.run, kind: 'split', title: `${me.name}: 작업자 ${list.length}명으로 나누기`, body: { level: 'L2', reason: '담당이 나누는 편이 낫다고 봄', text, paths: me.paths, assignments: list } });
-  return `작은 수정(L1)을 나누려면 사용자 승인이 필요해 계획을 올렸습니다. 승인되면 작업자가 바로 시작합니다. ${END_TURN}`;
+  return created(hub.createAssignments(me, list), list);
 }
 
 // 규칙을 빠뜨리지 않았는지, 지적마다 따져 볼 근거가 있는지 본다
@@ -96,18 +175,19 @@ function verifierReport({ hub, me, run }, args) {
   const unknown = [...args.rules.map((rule) => rule.id), ...args.findings.map((item) => item.rule)].find((id) => id && !me.rules.includes(id));
   if (unknown) throw new RuleError(`없는 규칙 번호입니다: ${unknown}`);
   const bare = args.findings.find((item) => !item.rule && !item.repro);
-  if (bare) throw new RuleError(`지적에는 규칙 번호(rule)나 재현 방법(repro)이 있어야 합니다: ${bare.what}`);
+  if (bare) throw new RuleError(`지적은 규칙을 어긴 것과 보고가 사실과 다른 것뿐입니다: ${bare.what}. 규칙을 어겼으면 rule 을, 보고가 사실과 다르면 repro 에 보고의 어느 말이 무엇과 다른지 적으세요. 둘 다 아니면 findings 에서 빼세요`);
   const silent = args.rules.find((rule) => rule.kept === 'no' && !args.findings.some((item) => item.rule === rule.id));
   if (silent) throw new RuleError(`${silent.id} 를 어겼다면 findings 에 어디가 어떻게 어긋났는지 적으세요`);
   // 어겼다고 보지 않은 규칙을 지적에 다는 일이 있었다. '정해져 있지 않아 모르겠다' 는 지적이 아니다
   const doubted = args.findings.find((item) => item.rule && args.rules.find((rule) => rule.id === item.rule).kept !== 'no');
-  if (doubted) throw new RuleError(`${doubted.rule} 을 어겼다고 판단하지 않았으면 지적이 아닙니다. findings 에서 빼세요. 규칙과 상관없이 바뀐 부분 때문에 깨지는 곳이면 rule 을 빼고 repro 를 적으세요`);
+  if (doubted) throw new RuleError(`${doubted.rule} 을 어겼다고 판단하지 않았으면 지적이 아닙니다. findings 에서 빼세요. 오너의 보고가 사실과 다를 때만 rule 을 빼고, repro 에 보고의 어느 말이 무엇과 다른지 적으세요`);
   hub.store.update('runs', run.id, { report: args });
   return '보고를 받았습니다. 턴을 끝내세요';
 }
 
 const HANDLERS = {
   find_issues: ({ hub, issue }, { query }) => findIssues(hub, issue, query),
+  project_status: ({ hub, issue, project }, { issue: id }) => (id === undefined ? projectText(hub, project, issue.id) : issueText(hub, project, id, issue.id)),
 
   save_issue({ hub, me, run, issue }, args) {
     if (args.sameAs) return mergeInto(hub, { issue, root: me, targetId: args.sameAs });
@@ -127,24 +207,97 @@ const HANDLERS = {
     return `저장했습니다. 규칙: ${rules.map((rule) => `${rule.id} ${rule.text}`).join(' / ') || '없음'}`;
   },
 
+  split_issue: ({ hub, me, issue }, args) => splitOff(hub, { ...args, issue, root: me }),
+
   propose_plan(ctx, args) {
     const { hub, me, run } = ctx;
     if (args.text.trim().split('\n').length > 10) throw new RuleError('계획은 10줄 이내로 줄이세요');
-    if (childrenOf(hub, me.id).some(isActive)) throw new RuleError('진행 중인 배정이 끝난 뒤에 새 계획을 올리세요');
     if (!ctx.issue.rules.length) throw new RuleError('먼저 save_issue 로 지킬 규칙을 적으세요');
     const assignments = checkAssignments(ctx, args.assignments);
-    if (args.level === 'L2' && assignments.length > 1) throw new RuleError(L2_ONE);
-    withdraw(hub, me.id, ['plan']);
-    requestApproval(hub, { assignment: me, run, kind: 'plan', title: `${args.level} 계획`, body: { level: args.level, reason: args.reason, text: args.text.trim(), paths: [...new Set(assignments.flatMap((item) => item.paths))], assignments } });
-    return `계획을 올렸습니다. 승인되면 적은 배정이 바로 시작됩니다. ${END_TURN}`;
+    if (args.level === 'L2' && manyLeads([...assignments, ...activeLeads(hub, me.id)])) throw new RuleError(L2_ONE);
+    const paths = [...new Set(assignments.flatMap((item) => item.paths))];
+    const risk = NO_RISK.test(args.risk?.trim() ?? '') ? null : args.risk.trim();
+    // 같은 곳을 고치는 앞의 계획은 대신하고, 다른 곳의 계획은 그대로 답을 기다리게 둔다
+    const cards = pendingOf(hub, me.id).filter((card) => card.kind === 'plan');
+    const same = cards.filter((card) => !paths.length || !card.body.paths.length || overlaps(card.body.paths, paths));
+    for (const card of same) hub.store.update('approvals', card.id, { status: 'withdrawn', decided_at: hub.now() });
+    const text = args.text.trim();
+    const request = { assignment: me, run, title: `${args.level} 계획`, body: { level: args.level, reason: args.reason, text: risk ? `${text}\n\n**위험**: ${risk}` : text, risk, paths, assignments } };
+    const kept = cards.length > same.length ? ' 다른 곳을 고치는 앞의 계획은 그대로 승인을 기다립니다.' : '';
+    if (!risk) return `계획을 대화에 남기고 바로 시작했습니다.${kept} ${created(startPlan(hub, request), assignments)}`;
+    requestApproval(hub, { ...request, kind: 'plan' });
+    return `위험이 있는 계획이라 사용자에게 물었습니다.${kept} 승인되면 적은 배정이 바로 시작됩니다. ${END_TURN}`;
   },
 
-  propose_agent({ hub, me, run, project }, args) {
-    const name = args.name.trim();
+  propose_agent({ hub, me, project }, args) {
+    const name = agentName(args.name);
     if (hub.store.one('SELECT id FROM agents WHERE project_id = ? AND name = ?', project.id, name)) throw new RuleError(`'${name}' 담당은 이미 있습니다. 바로 맡기세요`);
-    withdraw(hub, me.id, ['agent']);
-    requestApproval(hub, { assignment: me, run, kind: 'agent', title: `새 담당: ${name}`, body: { ...args, name, paths: normalizePaths(args.paths, project.path) } });
-    return `제안을 올렸습니다. 승인 전에는 이 담당에게 맡길 수 없습니다. ${END_TURN}`;
+    // 앞 버전이 올린 같은 이름의 카드가 남아 있으면 거둔다. 뒤늦게 승인하면 이름이 겹쳐 오류가 난다
+    for (const card of pendingOf(hub, me.id)) if (card.kind === 'agent' && card.body.name === name) hub.store.update('approvals', card.id, { status: 'withdrawn', decided_at: hub.now() });
+    addAgent(hub, project.id, { name, area: args.area.trim(), paths: args.paths });
+    hub.store.insert('messages', { issue_id: me.issue_id, sender: 'system', text: `${callAgent(name)}을 새로 만들었습니다. 맡은 영역: ${args.area.trim()}\n까닭: ${args.why}`, meta: { kind: 'agent' }, created_at: hub.now() });
+    hub.touch(me.issue_id);
+    return `'${name}' 담당을 만들고 사용자에게 알렸습니다. 승인을 기다리지 말고 이 턴에서 바로 맡기세요`;
+  },
+
+  edit_agent({ hub, me, project }, { agent, why, ...change }) {
+    const found = agentNamed(hub, project, agent);
+    if (!Object.keys(change).length) throw new RuleError('고칠 것(name, area, paths)을 하나 이상 적으세요');
+    const { before, after } = editAgent(hub, found.id, change);
+    const shown = [before.name !== after.name && `이름: ${before.name} → ${after.name}`, before.area !== after.area && `맡은 영역: ${after.area}`, before.paths.join() !== after.paths.join() && `경로: ${after.paths.join(', ') || '없음'}`].filter(Boolean);
+    if (!shown.length) return '이미 그 내용입니다. 바뀐 것이 없습니다';
+    tellUser(hub, me.issue_id, `오너가 ${callAgent(before.name)}의 정보를 고쳤습니다 · ${shown.join(' · ')}`, why);
+    return `고쳤습니다. ${shown.join(' / ')}. 이미 맡긴 배정의 내용과 경로는 그대로이니, 바꾸려면 edit_assignment 를 쓰세요`;
+  },
+
+  read_memories: ({ hub, project }, { agent, page }) => memoriesPage(hub, agent ? [agentNamed(hub, project, agent)] : agentsOf(hub, project.id), page),
+
+  split_agent({ hub, me, project }, { agent, keep, others, why }) {
+    const { before, agents, dropped } = splitAgent(hub, agentNamed(hub, project, agent).id, { keep, others });
+    const shown = agents.map(({ name, count }) => `${callAgent(name)}(기억 ${count}개)`).join(', ');
+    tellUser(hub, me.issue_id, `오너가 ${callAgent(before)}을 ${agents.length}명으로 나눴습니다 · ${shown}${droppedTidy(dropped)}`, why);
+    return `나눴습니다: ${shown}. 하던 배정과 승인을 기다리는 계획·기억 제안은 ${callAgent(agents[0].name)}에게 그대로 이어집니다`;
+  },
+
+  move_memories({ hub, me, project }, { from, memories, to, why }) {
+    const done = moveMemories(hub, agentNamed(hub, project, from).id, to.map((name) => agentNamed(hub, project, name).id), memories);
+    if (!done.changed) return '이미 그 담당들이 갖고 있습니다. 바뀐 것이 없습니다';
+    const names = done.to.map(callAgent).join(', ');
+    tellUser(hub, me.issue_id, `오너가 ${callAgent(done.from)}의 기억 ${done.count}개를 ${names}${done.shared ? '도 함께 갖게 했습니다' : '에게 옮겼습니다'}${droppedTidy(done.dropped)}`, why);
+    return `기억 ${done.count}개를 ${names}${done.shared ? '도 함께 갖게 했습니다' : '에게 옮겼습니다'}`;
+  },
+
+  stop_assignment(ctx, { id, why, message }) {
+    const { target, from } = ordered(ctx, id, message);
+    if (target.status === 'reported') throw new RuleError(`#${id} 은 이미 보고했습니다. ${from ? '그 문제의 오너가 살피는 중이라 멈출 것이 없습니다' : underLead(ctx.hub, target) ?? 'accept 하거나 send_back 하세요'}`);
+    const below = stopOrder(ctx.hub, target, why, from) - (isActive(target) ? 1 : 0);
+    const stopped = `#${id} 을 멈췄습니다${below ? `(아래 작업자 ${below}명 포함)` : ''}. 이미 고친 파일은 그대로 남습니다`;
+    if (from) return `${stopped}. 그 문제의 오너에게도 알렸고, 사용자가 새로 말하기 전에는 그쪽에서 다시 맡기지 못합니다. 이 문제에서 더 할 일이 없으면 report 로 사용자에게 알리세요`;
+    return `${stopped}. 이어서 할 것이 있으면 지금 맡기고, 없으면 report 로 알리세요`;
+  },
+
+  edit_assignment(ctx, { id, why, message, ...change }) {
+    const { hub } = ctx;
+    const { target, from, place } = ordered(ctx, id, message);
+    const fields = Object.keys(change);
+    if (!fields.length) throw new RuleError('고칠 칸(goal, rules, context, paths, readOnly, checks)을 하나 이상 적으세요');
+    if (target.status === 'reported') throw new RuleError(`#${id} 은 이미 보고했습니다. ${from ? '그 문제의 오너가 살피는 중이라 고칠 수 없습니다' : underLead(hub, target) ?? '먼저 send_back 으로 되돌려 보내세요'}`);
+    if (target.status === 'accepted') throw new RuleError(`#${id} 은 이미 끝난 배정입니다${from ? '' : '. delegate 로 새로 맡기세요'}`);
+    const active = isActive(target);
+    if (!active) checkRevive(hub, target, from);
+    if (change.paths?.length && (change.readOnly ?? Boolean(target.read_only))) throw new RuleError('조사 배정에는 고칠 경로가 없습니다. 파일을 고치게 하려면 readOnly: false 도 적으세요');
+    const item = recheck(place, target, change);
+    editOrder(hub, target, item, { why, fields, from });
+    if (!active) return `#${id} 의 내용을 고쳤습니다. 아직 멈춰 있${from ? '습니다. 사용자가 다시 돌리라고도 했으면 rerun_assignment 를 부르세요' : '으니 rerun_assignment 로 다시 실행하세요'}`;
+    return `#${id} 의 내용을 고쳤습니다. ${target.status === 'running' ? '하던 실행을 멈추고 같은 대화에서 고친 내용으로 이어 갑니다' : '고친 내용으로 이어 갑니다'}. ${from ? AWAY : END_TURN}`;
+  },
+
+  rerun_assignment(ctx, { id, why, message }) {
+    const { target, from, place } = ordered(ctx, id, message);
+    checkRevive(ctx.hub, target, from);
+    recheck(place, target);
+    rerunOrder(ctx.hub, target, why, from);
+    return `#${id} 을 다시 실행시켰습니다. 앞의 실행이 아직 꺼지는 중이면 다 꺼진 뒤에 시작합니다. ${from ? AWAY : END_TURN}`;
   },
 
   raise_failure(ctx, { id, cause, smaller }) {
@@ -152,9 +305,9 @@ const HANDLERS = {
     const target = child(ctx, id);
     if (target.status !== 'failed') throw new RuleError(`#${id} 은 '${LABEL[target.status]}' 상태입니다. 실패한 배정만 올립니다`);
     const assignments = checkAssignments(ctx, [smaller]);
-    checkLevel({ hub, me, issue }, assignments);
+    checkLevel(ctx, assignments, begunOf(ctx, target));
     for (const card of pendingOf(hub, me.id)) if (card.kind === 'failure' && card.body.failedId === id) hub.store.update('approvals', card.id, { status: 'withdrawn', decided_at: hub.now() });
-    requestApproval(hub, { assignment: me, run, kind: 'failure', title: `${target.name}: ${cause}`, body: { failedId: id, name: target.name, cause, assignments } });
+    requestApproval(hub, { assignment: me, run, kind: 'failure', title: `${target.name}: ${cause}`, body: { failedId: id, name: labelsOf(hub, issue.id).get(id), cause, assignments } });
     return `사용자에게 올렸습니다. 다시 시도할지, 줄인 배정으로 할지 사용자가 고르면 바로 시작됩니다. ${END_TURN}`;
   },
 
@@ -197,6 +350,8 @@ const HANDLERS = {
     const { hub } = ctx;
     const target = child(ctx, id);
     if (target.status !== 'reported') throw new RuleError(`#${id} 은 '${LABEL[target.status]}' 상태라 되돌려 보낼 수 없습니다${target.status === 'failed' ? '. 다시 하려면 delegate 로 새로 맡기고, 아니면 위에 알리세요' : ''}`);
+    // 다른 문제의 지시로 이 문제의 배정 하나만 되살아났을 때다. 되살리라고 한 것이 아니면 보고해 둔 일도 다시 시키지 않는다
+    if (ctx.me.role === 'owner' && heldByUser(hub, target)) throw new RuleError(`#${id} 이 보고한 뒤 사용자가 이 문제를 통째로 멈췄습니다. 사용자가 새로 지시하기 전에는 다시 시킬 수 없습니다. 이대로 괜찮으면 accept 하고, 아니면 ask_user 로 물으세요`);
     if (target.send_backs >= MAX_SEND_BACKS) throw new RuleError(`#${id} 은 이미 ${MAX_SEND_BACKS}번 되돌려 보냈습니다. ${ctx.me.role === 'owner' ? 'ask_user' : 'ask_up'} 로 위의 결정을 받으세요`);
     post(hub, id, 'returned', { reason });
     move(hub, id, 'returned', { send_backs: target.send_backs + 1 });
@@ -213,21 +368,32 @@ const HANDLERS = {
 
   suggest_memory: ({ hub, ...ctx }, { items }) => suggest(hub, ctx, items),
   find_memory: ({ hub, me }, { query }) => findMemory(hub, me, query),
+  who_else: ({ hub, me, project }) => besideText(hub, me, project.id, { all: true }) || '함께 도는 배정이 없습니다',
 
   report(ctx, args) {
     const { hub, me, run, issue } = ctx;
     if (me.role === 'verifier') return verifierReport(ctx, args);
-    const undone = childrenOf(hub, me.id).filter((item) => isActive(item) || item.status === 'reported');
+    const undone = unsettledOf(hub, me.id);
     if (undone.length) throw new RuleError(`아직 끝나지 않은 하위 배정이 있습니다: ${undone.map((item) => `#${item.id} ${item.name}(${LABEL[item.status]})`).join(', ')}. 보고된 것은 accept 나 send_back 하고, 진행 중이면 턴을 끝내고 기다리세요`);
-    const waiting = pendingOf(hub, me.id).find((item) => item.kind === 'danger');
+    const cards = pendingOf(hub, me.id);
+    const waiting = cards.find((item) => item.kind === 'danger');
     if (waiting) throw new RuleError(`사용자 확인을 기다리는 명령이 있습니다: ${waiting.body.command}. 보고하지 말고 턴을 끝내세요. 답이 오면 허브가 깨웁니다`);
+    // 승인되면 배정이 시작되므로 보고가 끝이 아니게 된다. 앞 턴에 올린 것은 사용자가 그사이 말을 걸어 온 것이라 답하게 둔다
+    const starting = cards.find((item) => item.run_id === run.id && ['plan', 'split', 'failure'].includes(item.kind));
+    if (starting) throw new RuleError(`이번 턴에 올린 것이 사용자의 승인을 기다립니다: ${starting.title}. 보고하지 말고 턴을 끝내세요. 답이 오면 허브가 깨웁니다`);
+    // 막힌 파일을 잊고 끝냈다고 하는 일을 막는다. 고칠 필요가 없어졌을 수도 있으니 한 실행에 한 번만 되묻는다
+    const blocked = args.result === 'done' ? waitsOf(hub, me.id) : [];
+    if (blocked.length && !hub.store.one("SELECT 1 AS x FROM calls WHERE run_id = ? AND tool = 'report' AND instr(result_json, ?) > 0", run.id, BLOCKED)) throw new RuleError(`${BLOCKED}: ${blocked.join(', ')}. 고칠 것이 남았으면 보고하지 말고 턴을 끝내세요. 자리가 나면 허브가 깨웁니다. 이제 고칠 필요가 없으면 report 를 그대로 다시 부르세요`);
+    // 훅이 알려 줄 기회가 없었던 것. 이것도 한 실행에 한 번만 되묻는다
+    const lost = lostText(hub, me.id).replaceAll(OUTPUT, hub.runner.outputDir?.(me.id) ?? OUTPUT);
+    if (mustHear(hub, me.id) && !hub.store.one("SELECT 1 AS x FROM calls WHERE run_id = ? AND tool = 'report' AND instr(result_json, ?) > 0", run.id, LOST)) throw Object.assign(new RuleError(`${lost}\n${LOST}`), { told: true });
     const missing = me.checks.filter((check) => !(args.checks ?? []).some((item) => item.id === check.id)).map((check) => check.id);
     if (missing.length) throw new RuleError(`확인 항목이 빠졌습니다: ${missing.join(', ')}. 못 했으면 level 을 '판단' 으로 적고 unverified 에 이유를 쓰세요`);
     const open = openItems(hub, me.id, { below: true });
     const resolved = (args.resolved ?? []).map(({ id, by }) => {
       const item = open.find((entry) => entry.id === parseTag(id));
       if (!item) throw new RuleError(`resolved 의 ${id} 는 아래에서 올라온 열린 항목이 아닙니다`);
-      if (item.kind === 'finding' && !canSettleFinding(hub, item)) throw new RuleError(`${tag(item)}: 검증 뒤에 고친 파일이 없습니다. 담당에게 맡겨 고치거나, resolved 에서 빼고 보고하세요. 남은 지적은 허브가 사용자에게 묻습니다`);
+      if (item.kind === 'finding' && !canSettleFinding(hub, item, args)) throw new RuleError(`${tag(item)}: 검증 뒤에 고친 파일이 없습니다. 규칙을 어긴 것이면 담당에게 맡겨 고치고, 보고가 틀렸다는 지적이면 보고의 그 말을 바로잡으세요. 둘 다 아니면 resolved 에서 빼고 보고하세요. 남은 지적은 허브가 사용자에게 묻습니다`);
       return { id: item.id, by };
     });
     if (me.role === 'owner' && !args.commitMessage && compareFiles(hub, me, []).changed.length) throw new RuleError('파일이 바뀌었으니 commitMessage 에 커밋 메시지 한 줄을 적으세요');
@@ -237,10 +403,24 @@ const HANDLERS = {
     const checks = verifyChecks(hub, me, args.checks ?? []);
     const lowered = checks.filter((check) => check.reason);
     const proven = checks.filter((check) => check.level !== '판단').map((check) => check.id);
-    if (!lowered.length) return `보고를 받았습니다. ${proven.length ? `${proven.join(', ')} 의 종료 코드 0 은 허브가 실행 기록에서 확인했습니다. ` : ''}${forgot ? '사용자가 앞으로도 지키라고 한 것이나 코드만 봐서는 알기 어려운 것을 이번에 알게 됐으면 suggest_memory 로 제안하세요. 없으면 ' : ''}턴을 끝내세요`;
-    return `보고를 받았습니다. 다만 ${lowered.map((check) => `${check.id} 는 '${check.level}' 으로 내려갑니다(${check.reason})`).join(', ')}. ${lowered.every((check) => check.exitCode) ? '실패가 맞는 결과면 그대로 두고 턴을 끝내세요' : '실제로 확인할 수 있으면 명령을 그대로 돌린 뒤 report 를 다시 부르세요'}`;
+    markTold(hub, me.id);
+    const heard = lost ? `\n\n${lost}\n네 스크립트가 쓴 것이면 그대로 두고, 되살릴 것이 있으면 고친 뒤 report 를 다시 부르세요` : '';
+    if (!lowered.length) return `보고를 받았습니다. ${proven.length ? `${proven.join(', ')} 의 종료 코드 0 은 허브가 실행 기록에서 확인했습니다. ` : ''}${forgot ? '사용자가 앞으로도 지키라고 한 것이나 코드만 봐서는 알기 어려운 것을 이번에 알게 됐으면 suggest_memory 로 제안하세요. 없으면 ' : ''}턴을 끝내세요${heard}`;
+    return `보고를 받았습니다. 다만 ${lowered.map((check) => `${check.id} 는 '${check.level}' 으로 내려갑니다(${check.reason})`).join(', ')}. ${lowered.every((check) => check.exitCode) ? '실패가 맞는 결과면 그대로 두고 턴을 끝내세요' : '실제로 확인할 수 있으면 명령을 그대로 돌린 뒤 report 를 다시 부르세요'}${heard}`;
   },
 };
+
+// 보고한 뒤 같은 턴에서 이것을 부르면 할 일이나 기다릴 답이 새로 생겨 그 보고는 더는 결과가 아니다. 두면 하위의 결과나 답이 와도 깨어나지 못한다.
+// ask_user 는 답이 오면 보고한 오너도 깨어나므로 보고를 그대로 내보낸다. propose_agent 는 기다릴 답이 없다
+const REOPENS = ['delegate', 'send_back', 'propose_plan', 'raise_failure', 'ask_up', 'edit_assignment', 'rerun_assignment'];
+
+// 다른 문제의 배정을 고치거나 다시 실행한 것은 결과가 그쪽으로 가므로 이 문제의 보고는 그대로 결과다
+function takeBack(hub, run, tool, input) {
+  if (!REOPENS.includes(tool) || !hub.store.get('runs', run.id).report) return '';
+  if (['edit_assignment', 'rerun_assignment'].includes(tool) && hub.store.get('assignments', input.id).issue_id !== run.issue_id) return '';
+  hub.store.update('runs', run.id, { report: null });
+  return '. 앞서 낸 보고는 거뒀습니다. 다시 깨어나 일이 끝나면 report 를 다시 부르세요';
+}
 
 // 도구 호출 한 번. 같은 callId 는 처음 결과를 그대로 돌려준다(서버가 꺼졌다 켜져 다시 보낸 호출)
 export function callTool(hub, run, { callId, tool, args, phase }) {
@@ -256,16 +436,18 @@ export function callTool(hub, run, { callId, tool, args, phase }) {
       if (me.status !== 'running' || run.ended_at) throw new RuleError('이미 끝났거나 멈춘 배정입니다. 턴을 끝내세요');
       const definition = toolsForRole(me.role, [{ name: '', purpose: '' }], true).find((item) => item.name === tool);
       if (!definition) throw new RuleError(`이 역할이 쓸 수 없는 도구입니다: ${tool}`);
-      const input = repair(definition.inputSchema, args ?? {});
+      const input = dropNulls(repair(definition.inputSchema, args ?? {}));
       const errors = validate(definition.inputSchema, input);
       if (errors.length) throw new RuleError(`형식 오류\n- ${errors.join('\n- ')}`);
       const ctx = { hub, run, me, issue: hub.store.get('issues', me.issue_id), project: projectOf(hub, me.issue_id) };
       result = hub.store.attempt(() => {
         if (tool === 'use_tool') return phase?.end ? endTool(ctx, input, phase.end) : beginTool(ctx, input);
-        return { text: HANDLERS[tool](ctx, input) };
+        const text = HANDLERS[tool](ctx, input);
+        return { text: `${text}${takeBack(hub, run, tool, input)}` };
       });
     } catch (error) {
       if (!(error instanceof RuleError)) throw error;
+      if (error.told) markTold(hub, me.id); // 도구가 한 일은 되돌려졌으므로 여기서 적는다
       result = { text: error.message, isError: true };
     }
     hub.store.insert('calls', { call_id: callId, run_id: run.id, tool, result, created_at: hub.now() });

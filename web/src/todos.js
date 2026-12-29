@@ -32,6 +32,8 @@ export async function settle(issueId, work, { home = false } = {}) {
 
 // 내 답 없이 나아가는 문제: 실행 중이거나 차례·충전을 기다린다
 export const isMoving = (issue) => !issue.heldAt && ['run', 'lim', 'wait'].includes(issue.mark);
+// 내가 중단시켜 말을 보낼 때까지 나아가지 않는 문제
+export const isStopped = (issue) => !issue.heldAt && issue.mark === 'stop';
 export function stepRunning(step) {
   const list = current().state.issues.filter(isMoving).sort((a, b) => a.id - b.id);
   if (!list.length) { toast({ title: '진행 중인 문제가 없습니다', ms: 2500, key: 'no-running' }); return; }

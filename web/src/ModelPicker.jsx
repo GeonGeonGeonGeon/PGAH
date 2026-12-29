@@ -18,7 +18,7 @@ export function ModelSelect({ label, value, onChange, fallback = null, off = fal
     ...(off ? [{ value: OFF, label: '사용 안 함' }] : []),
   ];
   return (
-    <Selector label={label} isLabelHidden size="sm" width={width} hasSearch searchPlaceholder="모델 찾기" placeholder="고르기" options={options}
+    <Selector label={label} presentation="adaptive" isLabelHidden size="sm" width={width} hasSearch searchPlaceholder="모델 찾기" placeholder="고르기" options={options}
       value={keyOf(value) ?? (fallback ? DEFAULT : undefined)} onChange={(key) => onChange(key === DEFAULT ? null : choiceOf(key))} />
   );
 }

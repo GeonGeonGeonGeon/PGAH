@@ -1,13 +1,20 @@
 // 1단계 합격 기준: 한도 뒤 이어 하기, 경로 겹침, 헛돌기, 증거 등급, 비용 누적, 위험 명령 확인
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeHub, job, done } from './helpers.js';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { makeHub, job, done, risk } from './helpers.js';
+import { readProcesses, startedSince, trackWork } from '../server/runner/processes.js';
 import { detectStall, sweepStalls } from '../server/core/stall.js';
 import { lastReport } from '../server/core/evidence.js';
 import { limitFor } from '../server/core/limits.js';
 import { askDanger, decide, detachDanger, takeDanger } from '../server/core/approvals.js';
 import { normalizePath, overlaps } from '../server/core/paths.js';
-import { stop } from '../server/core/control.js';
+import { createIssue, stop } from '../server/core/control.js';
+import { rootOf } from '../server/core/states.js';
+import { onEvents } from '../server/core/runs.js';
 
 const MIN = 60_000;
 const luna = { id: 'gpt-6-luna', effort: null };
@@ -17,7 +24,7 @@ function team(h, members) {
   for (const [name, , model] of members) h.agent(name, [], model ?? null);
   const { id, root } = h.issue();
   h.card(root, 'L3');
-  h.ok(root, 'propose_plan', { level: 'L3', reason: '여럿', text: '계획', assignments: members.map(([name, paths]) => job(name, paths)) });
+  h.ok(root, 'propose_plan', { level: 'L3', reason: '여럿', text: '계획', risk, assignments: members.map(([name, paths]) => job(name, paths)) });
   h.end(root);
   decide(h.hub, h.store.one("SELECT id FROM approvals WHERE status = 'pending'").id, { approve: true });
   return { id, root, ids: members.map(([name]) => h.child(root, name)) };
@@ -120,17 +127,49 @@ test('이어 갈 대화가 사라졌으면 배정 내용을 다시 담아 새 �
   assert.match(h.prompt(a), /목표: 가 의 일을 끝낸다/);
 });
 
-test('경로가 겹치는 배정은 앞의 것이 보고할 때까지 기다리고, 조사 배정은 기다리지 않는다', () => {
+test('경로가 겹치는 배정도 함께 돌고, 같은 파일은 앞의 것이 보고할 때까지 기다린다', () => {
   const h = makeHub();
   h.agent('가'); h.agent('나'); h.agent('다');
   const start = (name, extra) => { const { root } = h.issue(`${name} 일`); h.card(root, 'L1'); h.ok(root, 'delegate', { assignments: [{ ...job(name, ['src/app']), ...extra }] }); h.end(root); return h.child(root, name); };
   const a = start('가');
   const b = start('나', { paths: ['src'] });
   const c = start('다', { readOnly: true, paths: [] });
-  assert.deepEqual([h.status(a), h.status(b), h.status(c)], ['running', 'queued', 'running']);
-  assert.deepEqual([h.get(b).hold, h.get(b).hold_ref], ['paths', a]);
-  h.ok(a, 'report', done()); h.end(a);
+  assert.deepEqual([h.status(a), h.status(b), h.status(c)], ['running', 'running', 'running']);
+  h.take(a, 'src/app/x.js');
+  h.take(b, 'src/app/y.js');
+  h.sleep(b, 'src/app/x.js');
+  assert.equal(h.get(b).hold_ref, a);
+  h.ok(a, 'report', done());
+  assert.equal(h.status(b), 'queued', '보고했어도 실행이 끝나야 놓는다');
+  h.end(a);
   assert.equal(h.status(b), 'running');
+  h.take(b, 'src/app/x.js');
+});
+
+test('다른 프로젝트의 배정과는 파일 이름이 같아도 겹치지 않는다', () => {
+  const h = makeHub();
+  h.agent('화면', ['src']); h.agent('서버', ['src']);
+  const other = h.store.insert('projects', { name: '둘째', path: 'C:\\둘째', consent_at: 1, created_at: 1 });
+  h.store.insert('agents', { project_id: other, name: '화면', area: '화면', paths: ['src'], created_at: 1 });
+  const [first, second, apart] = [[h.project, '화면'], [h.project, '서버'], [other, '화면']].map(([projectId, name]) => {
+    const { id: root } = rootOf(h.hub, createIssue(h.hub, { projectId, text: '고쳐 줘' }));
+    h.card(root, 'L1'); h.ok(root, 'delegate', { assignments: [job(name)] }); h.end(root);
+    return h.child(root, name);
+  });
+  h.take(first, 'src/x.js');
+  h.sleep(second, 'src/x.js');
+  h.take(apart, 'src/x.js');
+  assert.doesNotMatch(h.prompt(apart), /함께 도는 배정/, '다른 프로젝트의 일은 알리지 않는다');
+});
+
+test('쓰지 않는 칸을 null 로 보내도 적어 둔 것이 지워지지 않는다', () => {
+  const h = makeHub();
+  const { id, root } = h.issue('버튼');
+  h.card(root, 'L1');
+  h.ok(root, 'save_issue', { title: null, level: null, levelReason: null, repro: { where: '홈', since: null }, tried: [{ what: '다시 켬', revertedWhy: null }] });
+  const issue = h.store.get('issues', id);
+  assert.deepEqual([issue.title, issue.level, issue.level_reason, issue.repro, issue.tried], ['버튼', 'L1', '작음', { where: '홈' }, [{ what: '다시 켬' }]]);
+  h.refused(root, 'find_issues', { query: null }, /query: 꼭 필요합니다/);
 });
 
 test('경로 비교', () => {
@@ -169,6 +208,151 @@ test('헛도는 실행만 표시하고, 기다리는 배정은 표시하지 않�
   assert.equal(stall(b), null);
   assert.equal(h.status(a), 'running', '스스로 멈추지는 않는다');
   assert.equal(h.status(root), 'running');
+});
+
+// 한 실행에 호출을 쌓고 점검한 결과를 본다
+function solo() {
+  const h = makeHub();
+  const { root } = h.issue();
+  let count = 0;
+  const run = () => h.store.get('runs', h.live(root).run.id);
+  const call = (name, input, { ok = true, text = '', edit = false } = {}) => {
+    const callId = `s${count += 1}`;
+    h.events(root, [{ kind: 'tool', callId, name, command: input.command ?? null, signature: `${name} ${JSON.stringify(input)}`, edit }]);
+    const finish = () => h.events(root, [{ kind: 'tool_result', callId, isError: !ok, text }]);
+    return finish;
+  };
+  return {
+    h, run,
+    begin: (command) => call('Bash', { command }),
+    shell: (command, result) => call('Bash', { command }, result)(),
+    edit: (change, ok = true) => call('Edit', { file_path: 'a.js', change }, { ok, edit: true, text: ok ? '' : `못 고침 ${'가나다라마'[count % 5]}` })(),
+    stall: () => { h.advance(6000); return run().stall; },
+  };
+}
+
+test('헛돌기: 고쳐 가며 다시 시험하는 것은 아니고, 수정이 없거나 실패했거나 되돌리기를 되풀이하면 맞다', () => {
+  const failure = (name) => ({ ok: false, text: `Exit code 1\n${'✔ 늘 통과하는 시험\n'.repeat(40)}✖ ${name}` });
+  const working = solo();
+  for (const name of ['더하기', '빼기', '곱하기', '나누기']) { working.edit(name); working.shell('npm test', failure(name)); assert.equal(working.stall(), null, name); }
+
+  const still = solo();
+  for (let i = 0; i < 3; i += 1) still.shell('npm test', failure('더하기'));
+  assert.equal(still.stall().kind, 'error');
+  still.shell('npm test', failure('더하기'));
+  assert.equal(still.stall().kind, 'repeat');
+
+  const refused = solo();
+  for (let i = 0; i < 4; i += 1) { refused.edit(`${i}`, false); refused.shell('npm test'); }
+  assert.equal(refused.stall().kind, 'repeat', '실패한 수정은 고친 것이 아니다');
+
+  const retried = solo();
+  for (let i = 0; i < 3; i += 1) retried.shell('npm test');
+  retried.edit('가', false); retried.edit('가'); retried.shell('npm test');
+  assert.equal(retried.stall(), null, '실패했다가 다시 해서 된 수정은 새로 고친 것이다');
+
+  const swinging = solo();
+  for (let i = 0; i < 6; i += 1) { swinging.edit(i % 2 ? 'B→A' : 'A→B'); swinging.shell('npm test'); }
+  assert.equal(swinging.stall().kind, 'repeat', '고쳤다 되돌리기만 되풀이한다');
+});
+
+test('오래 걸리는 명령은 일하는 중이면 표시하지 않고, 출력도 CPU 사용도 없으면 까닭과 함께 표시한다', () => {
+  const w = solo();
+  let work;
+  const asked = [];
+  w.h.runner.activity = (id, since) => { asked.push([id, since]); return typeof work === 'function' ? work() : work; };
+  const now = () => w.h.hub.now();
+  const began = now();
+  const finish = w.begin('npm test');
+  w.h.advance(9 * MIN);
+  assert.equal(asked.length, 0, '필요할 때만 잰다');
+  work = () => ({ activeAt: now(), outputAt: now() });
+  for (let i = 0; i < 40; i += 1) { w.h.advance(MIN); assert.equal(w.run().stall, null, `${i + 10}분째 일하는 중`); }
+  assert.deepEqual(asked[0], [w.run().id, began]);
+  const stopped = now();
+  work = { activeAt: stopped, outputAt: stopped };
+  w.h.advance(4 * MIN);
+  assert.equal(w.run().stall, null);
+  w.h.advance(MIN);
+  assert.match(w.run().stall.text, /^5분째 출력도 CPU 사용도 없음: npm test$/);
+  work = undefined;
+  w.h.advance(MIN);
+  assert.match(w.run().stall.text, /^5분째 출력도/, '아직 재는 중이면 그대로 둔다');
+  finish();
+  assert.equal(w.stall(), null, '끝나면 바로 사라진다');
+
+  // 방금 성공한 데 한 시간쯤 걸렸으므로 그 1.5배까지는 조용해도 기다린다
+  w.edit('가'); w.begin('npm test');
+  work = { activeAt: now(), outputAt: now() };
+  w.h.advance(80 * MIN);
+  assert.equal(w.run().stall, null);
+  w.h.advance(10 * MIN);
+  assert.match(w.run().stall.text, /출력도 CPU 사용도 없음/);
+});
+
+test('처음부터 멈춘 명령은 15분에, 출력 없이 CPU 만 쓰는 명령은 60분에, 기다리는 명령이 없으면 15분에 표시한다', () => {
+  const hung = solo();
+  const at = hung.h.hub.now();
+  hung.h.runner.activity = () => ({ activeAt: at + 10 * MIN, outputAt: at });
+  hung.begin('node wait.js');
+  hung.h.advance(14 * MIN);
+  assert.equal(hung.run().stall, null);
+  hung.h.advance(MIN);
+  assert.match(hung.run().stall.text, /^5분째 출력도 CPU 사용도 없음: node wait\.js$/);
+
+  const spinning = solo();
+  const from = spinning.h.hub.now();
+  spinning.h.runner.activity = () => ({ activeAt: spinning.h.hub.now(), outputAt: from });
+  spinning.begin('node spin.js');
+  spinning.h.advance(59 * MIN);
+  assert.equal(spinning.run().stall, null);
+  spinning.h.advance(MIN);
+  assert.match(spinning.run().stall.text, /^60분째 출력 없이 CPU 만 씀: node spin\.js$/);
+
+  const idle = solo();
+  idle.h.runner.activity = () => assert.fail('기다리는 명령이 없으면 재지 않는다');
+  idle.shell('ls');
+  idle.h.advance(14 * MIN);
+  assert.equal(idle.run().stall, null);
+  idle.h.advance(MIN);
+  assert.match(idle.run().stall.text, /^15분째 진척이 없음$/);
+});
+
+test('잰 것 견주기: 새로 쓴 CPU 와 출력만 일한 것으로 보고, 재지 못하면 모른다고 한다', () => {
+  const item = (cpu, out, extra = {}) => ({ pid: 7, born: 1000, cpu, out, ...extra });
+  const since = 0;
+  let work = trackWork(undefined, [item(900, 10)], { now: 10 * MIN, since });
+  assert.deepEqual([work.activeAt, work.outputAt], [10 * MIN, since]);
+  const next = (items, minute) => { work = trackWork(work, items, { now: minute * MIN, since }); return [work.activeAt / MIN, work.outputAt / MIN]; };
+  assert.deepEqual(next([item(915, 20)], 11), [10, 0], '타이머만 도는 것은 일한 것이 아니다');
+  assert.deepEqual(next([item(1200, 20)], 12), [12, 0]);
+  assert.deepEqual(next([item(1200, 900)], 13), [12, 0]);
+  assert.deepEqual(next([item(1200, 1100)], 14), [14, 14], '조금씩 내보낸 것은 더해서 본다');
+  assert.deepEqual(next([item(150, 0, { born: 800_000 })], 15), [15, 14], '번호가 같아도 새로 태어난 것이면 처음부터 센다');
+  assert.deepEqual(next([], 16), [15, 14], '한 번 못 찾은 것은 넘어간다');
+  assert.equal(trackWork(work, [], { now: 17 * MIN, since }), null);
+  assert.deepEqual(next([item(150, 0, { born: 800_000 })], 30), [30, 30], 'PC 가 잠들었던 사이는 세지 않는다');
+});
+
+test('실제 프로세스: CPU 를 쓰는 명령과 멈춘 명령을 가리고, 먼저 떠 있던 것은 빼고 부모가 사라진 것도 찾는다', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pgah-work-'));
+  const children = [];
+  t.after(async () => { for (const child of children) child.kill(); await new Promise((resolve) => { setTimeout(resolve, 200); }); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  const start = (name, code) => { const child = spawn(process.execPath, ['-e', code], { windowsHide: true, stdio: 'ignore', env: { ...process.env, HUB_RUN_DIR: path.join(dir, name) } }); children.push(child); return child.pid; };
+  const wait = 'setInterval(() => {}, 1000)';
+  const server = start('busy', wait); // MCP 서버처럼 명령보다 먼저 뜬 것
+  await new Promise((resolve) => { setTimeout(resolve, 2500); });
+  const since = Date.now();
+  const [busy, hung] = [start('busy', 'for (;;) {}'), start('hung', wait)];
+  await new Promise((resolve) => { setTimeout(resolve, 700); });
+  // 부모를 모르는 채(root 가 null) 물려받은 표시만으로 찾는다
+  const find = (list, name) => startedSince(list, { root: null, dir: path.join(dir, name), since });
+  const lists = [await readProcesses(), await readProcesses()];
+  assert.ok(lists[0].some((item) => item.pid === server));
+  assert.ok(find(lists[0], 'busy').some((item) => item.pid === busy) && !find(lists[0], 'busy').some((item) => item.pid === server));
+  assert.ok(find(lists[0], 'hung').some((item) => item.pid === hung));
+  const activeAt = (name) => lists.reduce((work, list, i) => trackWork(work, find(list, name), { now: i * MIN, since }), undefined).activeAt;
+  assert.deepEqual([activeAt('busy'), activeAt('hung')], [MIN, 0]);
 });
 
 test('위험 명령 확인을 기다리는 동안은 헛돌기로 보지 않는다', () => {
@@ -233,6 +417,20 @@ test('이어 간 대화의 비용은 누적값이라 차이만 더한다', () =>
   pay(1.5, 180); h.ok(a, 'report', done()); h.end(a);
   const runs = h.store.all('SELECT cost, tokens_json FROM runs WHERE assignment_id = ? ORDER BY id', a);
   assert.deepEqual(runs.map((run) => [run.cost, run.tokens.input]), [[1, 100], [0.5, 80]]);
+});
+
+test('누적 금액이 0이나 빈 값으로 끼어도 그 앞의 금액과 견주고, 줄었으면 새로 센 값으로 본다. 토큰은 그대로 센다', () => {
+  const h = makeHub();
+  const { ids: [a] } = team(h, [['가', ['a']]]);
+  const shares = (session_id, results) => results.map(([cost, input]) => {
+    const run = h.store.insert('runs', { issue_id: h.store.get('assignments', a).issue_id, assignment_id: a, token: `${session_id}${cost}${input}`, provider: 'claude', model: 'm', status: 'running', session_id, started_at: 1 });
+    onEvents(h.hub, run, [{ kind: 'result', text: '', cost, tokens: { input }, tokensCumulative: true }], 0);
+    const saved = h.store.get('runs', run);
+    return [saved.cost, saved.tokens.input];
+  });
+  assert.deepEqual(shares('claude', [[5, 10], [0, 20], [0, 30], [6, 40], [null, 50], [8, 60], [0.5, 70], [0.75, 80]]),
+    [[5, 10], [0, 10], [0, 10], [1, 10], [null, 10], [2, 10], [0.5, 10], [0.25, 10]]);
+  assert.deepEqual(shares('codex', [[null, 100], [null, 180], [null, 30]]), [[null, 100], [null, 80], [null, 30]]);
 });
 
 test('허용하지 않은 상태 전환은 거부한다', async () => {
@@ -311,14 +509,14 @@ test('폴더로 적은 보고는 그 안의 변경과 맞춰 본다', () => {
   assert.deepEqual({ unreported, unfounded }, { unreported: ['a/x.js'], unfounded: ['a/없음'] });
 });
 
-test('L2 는 담당 한 명에게 배정 하나로만 맡기고, 승인된 계획 글이 담당에게 전해진다', () => {
+test('L2 는 담당 한 명에게만 맡기고, 승인된 계획 글이 담당에게 전해진다', () => {
   const h = makeHub();
-  h.agent('가');
+  h.agent('가'); h.agent('나');
   const { root } = h.issue();
   h.card(root, 'L2');
-  h.refused(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', assignments: [job('가', ['a']), job('가', ['b'])] }, /배정 하나로/);
-  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '작업자 둘로 나눈다', assignments: [job('가', ['a', 'b'])] });
+  h.refused(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', assignments: [job('가', ['a']), job('나', ['b'])] }, /담당 한 명에게/);
+  h.ok(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '작업자 둘로 나눈다', risk, assignments: [job('가', ['a', 'b'])] });
   h.end(root);
   decide(h.hub, h.store.one("SELECT id FROM approvals WHERE status = 'pending'").id, { approve: true });
-  assert.match(h.prompt(h.child(root, '가')), /승인된 계획:\n작업자 둘로 나눈다/);
+  assert.match(h.prompt(h.child(root, '가')), /승인된 계획:\n작업자 둘로 나눈다[\s\S]*저장이 잠깐 안 될 수/);
 });

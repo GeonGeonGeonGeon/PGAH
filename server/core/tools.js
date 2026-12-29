@@ -13,5 +13,7 @@ export function addTool(hub, { name, purpose, command, input = null, projects = 
 export function setTool(hub, id, { name, purpose, command, input, projects, enabled }) {
   const tool = hub.store.get('tools', id);
   if (!tool) throw new RuleError('없는 툴입니다');
-  hub.store.update('tools', id, { name, purpose, command, input, projects, ...(enabled !== undefined && { enabled, disabled_reason: enabled ? null : '사용자가 끔', fail_streak: 0 }) });
+  for (const [label, value] of Object.entries({ 이름: name, 용도: purpose, '실행 명령': command })) if (value !== undefined && !String(value ?? '').trim()) throw new RuleError(`${label} 을 적어 주세요`);
+  if (name !== undefined && hub.store.one('SELECT id FROM tools WHERE name = ? AND id <> ?', name.trim(), id)) throw new RuleError(`같은 이름의 툴이 있습니다: ${name}`);
+  hub.store.update('tools', id, { name: name?.trim(), purpose: purpose?.trim(), command: command?.trim(), input, projects, ...(enabled !== undefined && { enabled, disabled_reason: enabled ? null : '사용자가 끔', fail_streak: 0 }) });
 }

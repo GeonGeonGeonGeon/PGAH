@@ -1,6 +1,7 @@
 // 실행 중인 AI 쪽(도구 다리, 훅)이 부르는 주소. 실행마다 만든 임시 토큰으로 누구인지 알아낸다(6장).
 import { callTool } from '../mcp/handlers.js';
 import { askDanger, detachDanger, takeDanger } from '../core/approvals.js';
+import { claim, track } from '../core/keep.js';
 import { HttpError } from './http.js';
 
 export function agentRoutes(hub) {
@@ -23,10 +24,18 @@ export function agentRoutes(hub) {
 
   return [
     post(/^\/agent\/tool$/, ({ body, request }) => callTool(hub, runOf(request), body)),
+    // 고치기 직전에 파일 자리를 받는다. 막히면 { ok: false, reason }, 설명 문서라 곧 놓을 것이면 { ok: false, retry: true }. done 이면 고치기가 끝났다는 말이다
+    post(/^\/agent\/seats$/, ({ body, request }) => {
+      const run = runOf(request);
+      if (!Array.isArray(body.files) || !body.files.length || !body.files.every((file) => typeof file === 'string' && file)) throw new HttpError(400, 'files 가 없습니다');
+      return claim(hub, run, { files: body.files, scope: body.scope === true, seen: body.seen, edit: body.edit === true, whole: Array.isArray(body.whole) ? body.whole : [], who: typeof body.who === 'string' ? body.who : null, poll: body.poll === true, done: body.done === true });
+    }),
+    // 바꿀 수 있는 명령의 시작과 끝, 고친 뒤의 내용. 옆 배정의 파일을 바꿨으면 되돌려 놓을 것을 답한다
+    post(/^\/agent\/work$/, ({ body, request }) => track(hub, runOf(request), body)),
     post(/^\/agent\/confirm$/, async ({ body, request }) => {
       const run = runOf(request);
       if (run.ended_at) return { decision: 'deny', message: '이미 끝난 실행입니다' };
-      const approvalId = askDanger(hub, run, { command: String(body.command), reason: String(body.reason) });
+      const approvalId = askDanger(hub, run, { command: String(body.command), reason: String(body.reason), kinds: body.kinds });
       if (hub.store.get('approvals', approvalId).status === 'pending') await waitDecision(approvalId, request);
       return { approvalId, ...takeDanger(hub, approvalId) };
     }),

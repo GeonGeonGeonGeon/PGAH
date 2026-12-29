@@ -13,8 +13,11 @@ const MD = /\.(?:md|markdown)$/i;
 const MD_IN_TEXT = /(?:[A-Za-z]:[\\/])?[^\s"'`()<>[\]{}|*?:,;]+\.(?:md|markdown)(?![A-Za-z0-9_])/gi;
 const isPath = (text) => MD.test(text) && !/[\s*<>|]/.test(text) && !/^https?:/i.test(text);
 
+// 링크 안의 글에 든 md 이름은 단추로 바꾸지 않는다. 바꾸면 한 번 눌러 링크와 단추가 함께 눌린다
+const InLink = createContext(false);
 function MdLink({ path, relative = false, children }) {
   const { projectId, dir } = useContext(Base);
+  if (useContext(InLink)) return children ?? path;
   const target = relative && dir && !/^([A-Za-z]:|[\\/])/.test(path) ? `${dir}/${path}` : path;
   return <button type="button" className="mdlink" title={`MD 리더로 열기: ${target}`} onClick={() => openServerMd(projectId, target)}>{children ?? path}</button>;
 }
@@ -39,13 +42,16 @@ function Diagram({ code }) {
   return <>{drawn?.error && <p className="small">그림으로 그리지 못해 원문을 보입니다: {drawn.error.split('\n')[0]}</p>}<CodeBlock code={code} language="text" /></>;
 }
 
+// '%' 가 그냥 글자로 든 주소는 풀 수 없다. 그대로 두지 않으면 화면 전체가 그려지지 않는다
+const decoded = (href) => { try { return decodeURI(href); } catch { return href; } };
 const components = {
   code: ({ code, language }) => (language === 'mermaid' ? <Diagram code={code} /> : <CodeBlock code={code} language={language ?? 'text'} />),
   inlineCode: ({ children }) => (isPath(children) ? <MdLink path={children}><Code>{children}</Code></MdLink> : <Code>{children}</Code>),
   link: ({ href, children }) => {
-    const [path] = decodeURI(href).split('#');
-    if (/^(https?|mailto):/i.test(href)) return <Link type="inherit" href={href} isExternalLink target="_blank" rel="noopener noreferrer" hasUnderline>{children}</Link>;
-    return isPath(path) ? <MdLink path={path} relative>{children}</MdLink> : <span title={path}>{children}</span>;
+    const [path] = decoded(href).split('#');
+    const inside = <InLink.Provider value>{children}</InLink.Provider>;
+    if (/^(https?|mailto):/i.test(href)) return <Link type="inherit" href={href} isExternalLink target="_blank" rel="noopener noreferrer" hasUnderline>{inside}</Link>;
+    return isPath(path) ? <MdLink path={path} relative>{inside}</MdLink> : <span title={path}>{children}</span>;
   },
   // 그림 파일은 서버가 내주지 않는다. 자리만 글로 알린다
   image: ({ src, alt }) => <span className="small">[그림: {alt || src}]</span>,

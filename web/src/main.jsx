@@ -8,6 +8,8 @@ import '@astryxdesign/theme-neutral/theme.css';
 import './layout.css';
 import './chat.css';
 import './pages.css';
+import './trains.css';
+import './phone.css';
 import { InternationalizationProvider } from '@astryxdesign/core/i18n';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';

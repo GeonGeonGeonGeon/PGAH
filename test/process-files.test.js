@@ -9,7 +9,7 @@ import { OWNER } from './scripts.js';
 
 test('고치기 전 내용을 보관해 파일 하나와 문제 전체를 원본 그대로 되돌리고, 되돌리기도 취소한다', { timeout: 60_000 }, async (t) => {
   const files = { 'src/a.txt': '원본 A\r\n끝\n', 'src/지울 것.txt': '지워질 내용', 'src/copy.txt': '셸로 바뀔 내용\n둘째 줄\n', 'src/crlf.txt': '윈도우 줄바꿈\r\n둘째 줄\r\n', '.gitignore': 'dist/\n', 'src/keep.txt': '그대로' };
-  const lab = await makeLab(t, { port: 4514, files, script: `${OWNER}
+  const lab = await makeLab(t, { files, script: `${OWNER}
 export async function lead(api) {
   await api.edit('src/a.txt', '바뀐 A'); await api.edit('src/새 파일.txt', '새로');
   await api.shell('rm "src/지울 것.txt"'); await api.shell('cp src/a.txt src/copy.txt'); await api.shell('cp src/a.txt src/crlf.txt');
@@ -44,8 +44,28 @@ export async function lead(api) {
   assert.equal(lab.read('src/지울 것.txt'), null);
 });
 
-test('git 저장소가 아니면 편집 도구로 고친 파일을 되돌린다', { timeout: 60_000 }, async (t) => {
-  const lab = await makeLab(t, { port: 4515, git: false, files: { 'src/a.txt': '원본' }, script: `${OWNER}
+for (const git of [true, false]) test(`편집 도구로 고친 임시 폴더의 파일은 바뀐 파일 목록과 되돌리기에 섞이지 않는다 (git ${git ? '저장소' : '없음'})`, { timeout: 150_000 }, async (t) => {
+  // 시험용 프로젝트가 임시 폴더에 있어 그 옆도 임시 폴더다
+  const lab = await makeLab(t, { git, files: { 'src/a.txt': '원본', '../usage47/check.txt': '전' }, script: `${OWNER}
+export async function lead(api) {
+  for (const [file, text] of [['../usage47/check.txt', '후'], ['../usage47/new.txt', '새로'], ['src/a.txt', '바뀜']]) { const { isError, text: said } = await api.edit(file, text); if (isError) throw new Error(said); }
+  await api.tool('report', done('고침', { changedFiles: ['src/a.txt'] }));
+}` });
+  await lab.setup();
+  const id = await lab.ask('고쳐 줘');
+  await lab.waitFor(id, '오너', 'reported', 100_000);
+  assert.equal(lab.read('../usage47/check.txt').toString(), '후');
+  const { changed, outside, unreported } = (await lab.detail(id, '화면')).reports[0].files;
+  assert.deepEqual({ changed, outside, unreported }, { changed: ['src/a.txt'], outside: [], unreported: [] });
+  assert.deepEqual(lab.db('SELECT path FROM snapshots').map((row) => row.path), ['src/a.txt']);
+  await lab.api('/api/undo', { issueId: id });
+  assert.equal(lab.read('src/a.txt').toString(), '원본');
+  assert.equal(lab.read('../usage47/check.txt').toString(), '후', '되돌리기는 임시 폴더를 건드리지 않는다');
+  assert.equal(lab.read('../usage47/new.txt').toString(), '새로');
+});
+
+test('git 저장소가 아니면 편집 도구로 고친 파일을 되돌린다',{ timeout: 60_000 }, async (t) => {
+  const lab = await makeLab(t, { git: false, files: { 'src/a.txt': '원본' }, script: `${OWNER}
 export async function lead(api) { await api.edit('src/a.txt', '바뀜'); await api.tool('report', done('고침')); }` });
   await lab.setup();
   const id = await lab.ask('고쳐 줘');

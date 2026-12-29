@@ -15,11 +15,14 @@ const check = object({
   id: text('C1, C2 …'), what: text('확인할 것'), minLevel: { type: 'string', enum: CLAIMABLE, description: '필요한 증거 등급. 테스트·빌드는 검사됨, 프로그램을 켜서 볼 것만 실행됨' }, command: text('확인 명령 하나. 여러 개면 항목을 나눈다'),
 }, ['id', 'what', 'minLevel']);
 
-const assignment = (to) => object({
-  to: text(to), goal: text('끝났을 때의 상태 한 문장'), rules: list(text('R1'), '지켜야 할 카드 규칙 번호'),
+const fields = {
+  goal: text('끝났을 때의 상태 한 문장'), rules: list(text('R1'), '지켜야 할 카드 규칙 번호'),
   context: text('받는 쪽이 모르는 사실'), paths: list(text('경로'), '고칠 수 있는 파일이나 폴더. 프로젝트 기준'),
   readOnly: { type: 'boolean', description: '파일을 고치지 않는 조사면 true' }, checks: list(check, '확인 방법'),
-}, ['to', 'goal', 'rules', 'paths', 'readOnly', 'checks']);
+};
+const assignment = (to) => object({ to: text(to), ...fields }, ['to', 'goal', 'rules', 'paths', 'readOnly', 'checks']);
+const ORDERED = text('다른 문제의 배정일 때만 적는다. 사용자가 이 문제에서 그 배정을 그렇게 하라고 시킨 말의 번호. [사용자 · M12] 의 M12, 물어서 받은 답이면 Q3. 시킨 말이 없으면 하지 않는다');
+const WHY = text('왜 그렇게 하는지 한 문장. 대화에 그대로 보이니 사용자가 알아들을 쉬운 말로 적는다', { maxLength: 200 });
 
 const reportFields = (role) => ({
   result: { type: 'string', enum: ['done', 'partial', 'blocked'] },
@@ -43,20 +46,24 @@ const report = (role) => ({
 });
 
 const ownerReport = {
-  description: '사용자에게 결과를 보고하고 턴을 마친다. 질문에 답만 할 때도 이것으로 답한다. 증거 등급·바뀐 파일·미확인은 허브가 붙인다.',
-  inputSchema: object({ ...reportFields('owner'), commitMessage: text('파일을 바꿨으면 커밋 메시지 한 줄') }, ['result', 'summary']),
+  description: '사용자에게 결과를 보고하고 턴을 마친다. 질문에 답만 할 때도 이것으로 답한다. 화면에는 summary 만 보이고 details 는 접혀 있다. 증거 등급·바뀐 파일·미확인은 허브가 붙인다.',
+  inputSchema: object({
+    ...reportFields('owner'),
+    summary: text(`개발 지식 없이도 읽히는 결론과 사용자가 느끼는 달라진 점만. 파일·함수·명령 이름과 과정은 적지 않는다. ${SUMMARY_LIMIT.owner}자 이하`, { maxLength: SUMMARY_LIMIT.owner }),
+    details: text('펼쳐 볼 자세한 내용: 바뀐 파일과 까닭, 고른 방법, 알아 둘 점. 마크다운. 덧붙일 것이 없으면 뺀다'), commitMessage: text('파일을 바꿨으면 커밋 메시지 한 줄'),
+  }, ['result', 'summary']),
 };
 
 const verifierReport = {
   description: '검증 결과를 적고 마친다. 규칙은 빠짐없이 적고, 지적은 확실한 것만 적는다. 없으면 빈 배열.',
   inputSchema: object({
     rules: list(object({ id: text('R1'), kept: { type: 'string', enum: ['yes', 'no', 'unknown'], description: '지킴 / 어김 / 읽어서는 알 수 없음' }, why: text('판단한 근거 한 줄') }, ['id', 'kept', 'why']), '규칙마다 하나씩'),
-    findings: list(object({ rule: text('어긴 규칙 번호'), file: text('파일'), what: text('무엇이 잘못됐는지 한두 문장', { maxLength: 300 }), repro: text('다시 일으키는 방법. 규칙 번호가 없으면 꼭 적는다', { maxLength: 300 }) }, ['what']), '고쳐야 할 것'),
+    findings: list(object({ rule: text('어긴 규칙 번호. 보고가 사실과 다른 것이면 뺀다'), file: text('파일'), what: text('무엇이 잘못됐는지 한두 문장', { maxLength: 300 }), repro: text('보고의 어느 말이 무엇과 다른지. rule 이 없으면 꼭 적는다', { maxLength: 300 }) }, ['what']), '규칙을 어긴 것과 보고가 사실과 다른 것만'),
   }, ['rules', 'findings']),
 };
 
 const DEFINITIONS = {
-  find_issues: { description: '이 프로젝트에서 비슷한 문제를 찾는다. 완료한 문제도 찾는다.', inputSchema: object({ query: text('증상이나 낱말') }, ['query']) },
+  find_issues: { description: '이 프로젝트에서 비슷한 문제를 찾는다. 완료한 문제도 찾는다. 끝나지 않은 문제면 그 배정의 번호와 상태도 함께 보인다.', inputSchema: object({ query: text('증상이나 낱말. 배정이나 문제의 번호로 찾으려면 #81') }, ['query']) },
   save_issue: {
     description: '문제 카드를 채우거나 고친다. 적은 칸만 바뀐다. 기존 문제의 증상이나 결과를 다시 말한 것이면 sameAs 에 그 번호를 적어 그쪽으로 옮긴다. 새 기능은 옮기지 않는다.',
     inputSchema: object({
@@ -68,16 +75,58 @@ const DEFINITIONS = {
       levelReason: text('이 단계를 고른 이유 한 줄'), sameAs: number('같은 문제의 번호'),
     }),
   },
+  split_issue: {
+    description: '지금 일과 상관없이 따로 할 수 있는 사용자의 말을 새 문제로 떼어 낸다. 새 문제의 오너가 바로 시작하고, 이 문제의 진행 중인 배정은 그대로 돈다. 말과 붙인 파일은 허브가 옮기므로 여기서는 그 일을 하지 않는다. 떼어 낼 것이 여럿이면 하나씩 부른다.',
+    inputSchema: object({
+      message: text('떼어 낼 말의 번호. [사용자 · M12] 의 M12'), part: text('그 말의 일부만 떼어 내면 그 부분을 사용자가 쓴 글자 그대로. 말 전체면 뺀다'),
+      title: text('새 문제의 제목. 40자 안팎', { maxLength: 60 }), context: text('이 대화를 모르면 알 수 없는 사실. "그 버튼" 이 무엇인지 같은 것'),
+    }, ['message', 'title']),
+  },
   propose_plan: {
-    description: 'L2·L3 계획을 올려 승인을 받는다. L2 는 담당 한 명에게 배정 하나만 적고, 작업자로 나누기는 계획 글에 적는다. 승인되면 assignments 가 바로 시작되므로 delegate 를 다시 부르지 않는다. 올린 뒤 턴을 끝낸다.',
+    description: 'L2·L3 계획을 올린다. risk 를 빼면 묻지 않고 바로 시작하고 계획은 대화에 알린다. risk 를 적으면 사용자의 승인을 받은 뒤 시작한다. 어느 쪽이든 assignments 가 저절로 시작되므로 delegate 를 다시 부르지 않는다. L2 는 담당 한 명에게만 맡기고, 따로 할 수 있는 일이면 배정을 여러 개로 적어 함께 돌린다. 작업자로 나누기는 계획 글에 적는다. 다른 배정이 도는 중에도 올릴 수 있고, 고칠 경로가 겹쳐도 바로 시작한다. 같은 파일은 허브가 차례로 고치게 한다. 올린 뒤 턴을 끝낸다.',
     inputSchema: object({
       level: { type: 'string', enum: ['L2', 'L3'] }, reason: text('이 단계인 이유 한 줄'),
-      text: text('10줄 이내: 규칙, 누가 무엇을, 고칠 파일 범위, 확인 방법, 위험'), assignments: list(assignment('담당 이름'), '승인되면 시작할 배정', { minItems: 1 }),
+      text: text('사용자가 읽는 계획. 개발 지식 없이도 이해할 쉬운 말로 10줄 이내: 무엇이 달라지는지, 누가 무엇을 하는지, 어떻게 확인하는지'),
+      risk: text('잘되던 기능이 안 되거나 오류가 날 위험이 있을 때만 적는다. 무엇이 왜 망가질 수 있는지 쉬운 말로. 도구나 명령을 쓴다는 것, 고칠 파일이 많다는 것만으로는 위험이 아니다. 없으면 뺀다'),
+      assignments: list(assignment('담당 이름'), '시작할 배정', { minItems: 1 }),
     }, ['level', 'reason', 'text', 'assignments']),
   },
   propose_agent: {
-    description: '새 담당을 제안한다. 사용자가 승인해야 만들어진다. 올린 뒤 턴을 끝낸다.',
+    description: '새 담당을 만든다. 승인을 받지 않고 바로 만들어지며 대화에 알린다. 만든 뒤 같은 턴에서 이어서 맡긴다.',
     inputSchema: object({ name: text('이름 20자 이하', { maxLength: 20 }), area: text('맡을 영역'), paths: list(text('경로'), '맡을 경로'), why: text('기존 담당으로 안 되는 이유') }, ['name', 'area', 'paths', 'why']),
+  },
+  edit_agent: {
+    description: '이미 있는 담당의 이름·맡은 영역·경로를 고친다. 적은 칸만 바뀌고, 승인을 받지 않고 바로 바뀌며 대화에 한 줄 남는다. 담당은 프로젝트가 함께 쓰므로 다른 문제에도 적용된다.',
+    inputSchema: object({ agent: text('고칠 담당의 지금 이름'), name: text('새 이름 20자 이하', { maxLength: 20 }), area: text('새로 맡을 영역 전체'), paths: list(text('경로'), '새로 맡을 경로 전체'), why: WHY }, ['agent', 'why']),
+  },
+  read_memories: {
+    description: '담당들에게 쌓인 기억(지켜야 할 규칙, 알아낸 사실)을 번호와 함께 모두 본다. 번호가 같으면 여러 담당이 함께 갖는 기억이다.',
+    inputSchema: object({ agent: text('한 담당만 볼 때 그 이름. 모두 보려면 뺀다'), page: number('이어서 볼 쪽') }),
+  },
+  split_agent: {
+    description: '담당 한 명을 기억까지 나눠 둘 이상으로 쪼갠다. 승인을 받지 않고 바로 바뀌며 대화에 한 줄 남는다. 원래 담당은 keep 의 영역으로 남아 하던 배정을 잇고, others 에 적지 않은 기억도 그대로 갖는다. 기억 번호는 read_memories 로 본다.',
+    inputSchema: object({
+      agent: text('나눌 담당의 지금 이름'),
+      keep: object({ name: text('새 이름 20자 이하. 그대로면 뺀다', { maxLength: 20 }), area: text('남아서 맡을 영역'), paths: list(text('경로'), '남아서 맡을 경로'), memories: list(text('기억 번호'), 'others 에도 주면서 함께 가질 기억') }, ['area', 'paths']),
+      others: list(object({ name: text('이름 20자 이하', { maxLength: 20 }), area: text('맡을 영역'), paths: list(text('경로'), '맡을 경로'), memories: list(text('기억 번호'), '가져갈 기억. 여럿에게 적으면 함께 갖는다') }, ['name', 'area', 'paths', 'memories']), '새로 나뉘어 나올 담당', { minItems: 1 }),
+      why: WHY,
+    }, ['agent', 'keep', 'others', 'why']),
+  },
+  move_memories: {
+    description: '기억을 다른 담당에게 옮기거나 여러 담당이 함께 갖게 한다. 승인을 받지 않고 바로 바뀌며 대화에 한 줄 남는다.',
+    inputSchema: object({ from: text('지금 가진 담당'), memories: list(text('기억 번호'), 'read_memories 에서 본 번호', { minItems: 1 }), to: list(text('담당 이름'), '가질 담당 모두. from 도 계속 가지려면 함께 적는다', { minItems: 1 }), why: WHY }, ['from', 'memories', 'to', 'why']),
+  },
+  stop_assignment: {
+    description: '이 문제의 끝나지 않은 배정을 멈춘다. 그 아래 작업자도 함께 멈춘다. 고친 파일은 그대로 남는다. 사용자에게 묻지 않고 쓴다. 다른 문제의 배정은 사용자가 시켰을 때만, 그 말의 번호를 message 에 적어 멈춘다.',
+    inputSchema: object({ id: number('배정 번호'), why: WHY, message: ORDERED }, ['id', 'why']),
+  },
+  edit_assignment: {
+    description: '이 문제의 끝나지 않은 배정이나 멈춘·실패한 배정의 내용을 고친다. 적은 칸만 바뀌고, 목록은 새 목록 전체를 적는다. 일하는 중이면 하던 실행을 멈추고 같은 대화에서 고친 내용으로 이어 간다. 멈춘 배정은 고친 뒤 rerun_assignment 로 실행한다. 새로 맡길 때와 같은 검사를 거친다. 잘되던 기능을 망가뜨릴 위험이 새로 생기면 고치지 말고 propose_plan 에 risk 를 적어 올린다. 다른 문제의 배정은 사용자가 시켰을 때만, 그 말의 번호를 message 에 적어 고친다. 규칙 번호와 경로는 그 문제의 카드와 계획으로 검사한다.',
+    inputSchema: object({ id: number('배정 번호'), why: WHY, message: ORDERED, ...fields }, ['id', 'why']),
+  },
+  rerun_assignment: {
+    description: '실패했거나 네가 멈춘 배정을 같은 대화에서 다시 실행시킨다. 사용자가 멈춘 배정은 사용자가 새로 말한 뒤에만 된다. 같은 까닭으로 또 실패했으면 되풀이하지 말고 내용을 고치거나 raise_failure 로 올린다. 다른 문제의 배정은 사용자가 시켰을 때만, 그 말의 번호를 message 에 적어 다시 실행한다. 결과는 그 문제의 오너가 받는다.',
+    inputSchema: object({ id: number('배정 번호'), why: WHY, message: ORDERED }, ['id', 'why']),
   },
   raise_failure: {
     description: '스스로 풀 수 없는 실패를 사용자에게 올린다. 화면에 원인과 함께 "다시 시도" 와 "범위 줄여 다시" 가 보인다. 올린 뒤 턴을 끝낸다.',
@@ -99,14 +148,19 @@ const DEFINITIONS = {
     }, ['items']),
   },
   find_memory: { description: '내 기억에서 찾는다. 배정에 적힌 것 말고 더 있을 때 쓴다.', inputSchema: object({ query: text('찾을 낱말') }, ['query']) },
+  who_else: { description: '같은 프로젝트에서 지금 함께 도는 다른 배정 모두의 목표와 고치는 파일을 본다. 턴을 시작할 때 받은 [함께 도는 배정] 이 오래됐거나 일부만 실렸을 때 쓴다.', inputSchema: object({}) },
+  project_status: {
+    description: '이 프로젝트의 진행 중 문제 전부와 돌고 있는 세션을 본다. 화면 왼쪽 목록과 같은 상태, 상태별 개수, 완료대기가 아닌 까닭, 마지막 보고와 사용자 말의 때, 살아 있는 배정의 번호·상태·지금 하는 일·기다리는 까닭이 나온다. 보기만 하고 아무것도 바꾸지 않는다.',
+    inputSchema: object({ issue: number('자세히 볼 문제 하나의 번호. 전체를 보려면 뺀다') }),
+  },
   use_tool: { description: '등록된 툴을 실행한다. 맞는 툴이 있으면 직접 스크립트를 짜기 전에 먼저 쓴다.', inputSchema: object({ name: text('툴 이름'), args: list({ type: 'string' }, '명령 뒤에 붙일 인자') }, ['name', 'args']) },
 };
 
 const ROLE_TOOLS = {
-  owner: ['find_issues', 'save_issue', 'propose_plan', 'propose_agent', 'raise_failure', 'ask_user', 'delegate', 'report', 'answer', 'accept', 'send_back', 'read_report'],
-  lead: ['delegate', 'report', 'ask_up', 'answer', 'accept', 'send_back', 'read_report', 'suggest_memory', 'find_memory', 'use_tool'],
-  worker: ['report', 'ask_up', 'use_tool'],
-  verifier: ['report', 'use_tool'],
+  owner: ['find_issues', 'project_status','save_issue', 'split_issue','propose_plan', 'propose_agent', 'edit_agent', 'read_memories', 'split_agent', 'move_memories', 'stop_assignment', 'edit_assignment', 'rerun_assignment', 'raise_failure', 'ask_user', 'delegate', 'report', 'answer', 'accept', 'send_back', 'read_report'],
+  lead: ['delegate', 'report', 'ask_up', 'answer', 'accept', 'send_back', 'read_report', 'suggest_memory', 'find_memory', 'who_else', 'use_tool'],
+  worker: ['report', 'ask_up', 'who_else', 'use_tool'],
+  verifier: ['report'], // 받은 것을 읽고 판단만 한다. 등록된 툴로 시험이나 실험을 돌리지 않는다
 };
 
 // 이 역할에 여는 도구 목록(MCP tools/list 모양). 등록된 툴이나 쌓인 기억이 없으면 그것을 쓰는 도구는 뺀다
@@ -114,7 +168,7 @@ export function toolsForRole(role, usable = [], memory = false) {
   return ROLE_TOOLS[role].filter((name) => (name !== 'use_tool' || usable.length) && (name !== 'find_memory' || memory)).map((name) => {
     if (name === 'report') return { name, ...({ owner: ownerReport, verifier: verifierReport }[role] ?? report(role)) };
     if (name === 'delegate') return {
-      name, description: `${role === 'owner' ? '담당' : '작업자'}에게 배정 여러 개를 한 번에 만든다. 만들면 바로 시작한다. 맡긴 뒤 턴을 끝낸다.`,
+      name, description: `${role === 'owner' ? '담당' : '작업자'}에게 배정 여러 개를 한 번에 만든다. 만들면 바로 시작한다. ${role === 'owner' ? '같은 담당에게 여러 개를 맡겨도 되고, 앞 배정이 진행 중이어도 덧붙일 수 있다. ' : ''}고칠 경로가 겹쳐도 함께 돌고, 같은 파일만 먼저 고친 쪽이 끝난 뒤에 고친다. 맡긴 뒤 턴을 끝낸다.`,
       inputSchema: object({ assignments: list(assignment(role === 'owner' ? '담당 이름' : '작업자 이름(새로 짓는다)'), '배정', { minItems: 1 }) }, ['assignments']),
     };
     if (name === 'use_tool') return { ...DEFINITIONS.use_tool, name, description: `${DEFINITIONS.use_tool.description}\n${usable.map((tool) => `- ${tool.name}: ${tool.purpose}${tool.input ? ` / 입력: ${tool.input}` : ''}`).join('\n')}` };
@@ -136,6 +190,13 @@ export function repair(schema, args) {
     }
   }
   return fixed;
+}
+
+// 쓰지 않는 칸을 null 로 채워 보내는 모델이 있다. 그대로 두면 적지 않은 단계나 제목을 지우므로 안 적은 것과 같게 본다
+export function dropNulls(value) {
+  if (Array.isArray(value)) return value.map(dropNulls);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, dropNulls(item)]));
 }
 
 const TYPE = { string: '글', array: '목록', object: '묶음', integer: '정수', boolean: 'true/false' };

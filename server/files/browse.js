@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { liveProjects } from '../core/projects.js';
 import { RuleError } from '../core/states.js';
 import { isInside } from '../shared/commands.js';
 
@@ -11,7 +12,7 @@ const MAX_MD = 5 * 1024 * 1024;
 export function readMarkdown(hub, { projectId, file }) {
   const wanted = String(file ?? '').trim().replace(/^file:\/\/\/?/i, '');
   if (!/\.(md|markdown)$/i.test(wanted)) throw new RuleError('md 파일만 열 수 있습니다');
-  const projects = hub.store.all('SELECT * FROM projects ORDER BY id').sort((a, b) => Number(b.id === projectId) - Number(a.id === projectId));
+  const projects = liveProjects(hub).sort((a, b) => Number(b.id === projectId) - Number(a.id === projectId));
   let missing = false;
   for (const project of path.isAbsolute(wanted) ? projects : projects.filter((item) => item.id === projectId)) {
     const target = path.resolve(project.path, wanted);

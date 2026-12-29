@@ -5,6 +5,7 @@ import { Kbd } from '@astryxdesign/core/Kbd';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { ACTIONS, canRun, runAction } from './actions.js';
 import { call } from './api.js';
+import { isTouch, useNarrow } from './narrow.js';
 import { NONE, comboOf, effective, rebind } from './shortcuts.js';
 import { act, useHub } from './store.js';
 import { toast } from './toasts.js';
@@ -20,6 +21,8 @@ export function Palette({ onClose }) {
   const [binding, setBinding] = useState(null); // 키를 바꾸는 중인 동작
   const [why, setWhy] = useState(null);
   const list = useRef(null);
+  const narrow = useNarrow();
+  const [touch] = useState(isTouch); // 손가락으로 쓰면 화면 키보드가 목록을 가리지 않게, 찾기 칸이 아니라 목록에 초점을 둔다
   const keys = effective(custom);
   const wanted = words.replace(/\s+/g, '').toLowerCase();
   // 지금 할 수 있는 것이 먼저다. 할 수 없는 것도 키는 바꿀 수 있다
@@ -49,10 +52,10 @@ export function Palette({ onClose }) {
     if (event.key === 'Enter') { event.preventDefault(); if (event.ctrlKey) setBinding(now); else run(now); }
   };
   return (
-    <Dialog isOpen onOpenChange={onClose} width={600} padding={0} position={{ top: 110, start: 'calc(50% - 300px)' }} aria-label="명령 팔레트">
+    <Dialog isOpen onOpenChange={onClose} width={600} padding={0} position={narrow ? { top: 'calc(env(safe-area-inset-top, 0px) + 16px)', start: 'max(16px, calc(50% - 300px))' } : { top: 110, start: 'calc(50% - 300px)' }} aria-label="명령 팔레트">
       <div className="palette" onKeyDown={onKeyDown}>
-        <div className="q"><TextInput label="할 일" isLabelHidden hasAutoFocus placeholder="할 일을 입력하세요" value={words} onChange={(text) => { setWords(text); setAt(0); }} role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={now && `palette-${now.id}`} /></div>
-        <div className="hits" id="palette-list" role="listbox" aria-label="동작" ref={list}>
+        <div className="q"><TextInput label="할 일" isLabelHidden hasAutoFocus={!touch} placeholder="할 일을 입력하세요" value={words} onChange={(text) => { setWords(text); setAt(0); }} role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={now && `palette-${now.id}`} /></div>
+        <div className="hits" id="palette-list" role="listbox" aria-label="동작" ref={list} tabIndex={touch ? -1 : undefined} data-autofocus={touch ? '' : undefined}>
           {found.map((action, index) => (
             <div key={action.id} id={`palette-${action.id}`} role="option" className="hit" aria-selected={action === now} style={canRun(action.id) ? undefined : { opacity: 0.5 }} onMouseMove={() => { if (!binding) setAt(index); }} onClick={() => run(action)}>
               {action.label} {action.hint && <small>{action.hint}</small>}
@@ -61,7 +64,7 @@ export function Palette({ onClose }) {
           ))}
           {!found.length && <p className="quiet pad">맞는 동작이 없습니다</p>}
         </div>
-        <div className="foot" role="status">{why ? <span className="tone-ask">{why}</span> : binding ? 'Alt + 글자나 숫자 · Backspace 키 없애기 · Esc 그만두기' : 'Enter 실행 · Ctrl+Enter 단축키 바꾸기 · Esc 닫기'}</div>
+        <div className="foot" role="status">{why ? <span className="tone-ask">{why}</span> : binding ? 'Alt + 글자나 숫자 · Backspace 키 없애기 · Esc 그만두기' : touch ? '누르면 실행합니다. 바깥을 누르면 닫힙니다' : 'Enter 실행 · Ctrl+Enter 단축키 바꾸기 · Esc 닫기'}</div>
       </div>
     </Dialog>
   );

@@ -1,6 +1,7 @@
-// 배정이 고칠 수 있는 경로. 프로젝트 기준 상대 경로로 맞추고, 겹치면 뒤의 배정이 기다린다(3-6).
+// 배정이 고칠 수 있는 경로. 프로젝트 기준 상대 경로로 맞춘다. 경로가 겹치는 배정도 함께 돌고, 같은 파일은 seats.js 가 차례를 지킨다(3-6).
 import path from 'node:path';
-import { LOCKING, RuleError, ancestorIds, descendantsOf } from './states.js';
+import { LOCKING, RuleError, descendantsOf } from './states.js';
+import { sweepingIds } from './sweeps.js';
 
 // 'src/**', './src/', 절대 경로 → 'src'. 글롭이 중간에 있으면 그 앞 폴더까지로 넓혀 본다
 export function normalizePath(value, root) {
@@ -19,18 +20,11 @@ export const covers = (paths, file) => paths.some((item) => contains(item, file)
 export const overlaps = (a, b) => a.some((x) => b.some((y) => contains(x, y) || contains(y, x)));
 export const outsideOf = (allowed, wanted) => wanted.filter((item) => !covers(allowed, item));
 
-// 이 배정보다 먼저 온, 경로가 겹치는 배정. earlier 는 이번에 먼저 줄 선(경로 때문에 멈춘) 배정들
-export function pathBlocker(hub, assignment, projectId, earlier = []) {
-  if (assignment.read_only || !assignment.paths.length) return null;
-  const family = new Set([assignment.id, ...ancestorIds(hub, assignment), ...descendantsOf(hub, assignment.id).map((item) => item.id)]);
-  const holders = hub.store.all(`SELECT a.* FROM assignments a JOIN issues i ON i.id = a.issue_id
-    WHERE i.project_id = ? AND a.read_only = 0 AND a.status IN (${LOCKING.map((status) => `'${status}'`).join(',')}) ORDER BY a.id`, projectId);
-  const blocker = holders.find((item) => !family.has(item.id) && overlaps(item.paths, assignment.paths));
-  if (blocker) return blocker;
-  // 앞에서 기다리는 배정을 뒤의 배정이 계속 앞지르지 않게 한다. 하위 배정은 위의 배정이 이미 자리를 잡았으므로 뺀다
-  if (assignment.role !== 'lead') return null;
-  return earlier.find((item) => !family.has(item.id) && overlaps(item.paths, assignment.paths)) ?? null;
-}
+// 지금 원본의 파일을 고칠 수 있는 배정. 제 사본에서 일하는 배정은 원본을 고치지 않는다. 멈춘 배정도 프로세스가 끝날 때까지는 파일을 고칠 수 있어 자리를 지킨 것으로 본다
+export const holdersOf = (hub, projectId) => hub.store.all(`SELECT a.* FROM assignments a JOIN issues i ON i.id = a.issue_id
+    WHERE i.project_id = ? AND a.copy_id IS NULL AND a.read_only = 0 AND (a.status IN (${LOCKING.map((status) => `'${status}'`).join(',')})
+      OR a.id IN (SELECT assignment_id FROM runs WHERE status IN ('starting', 'running'))
+      OR a.id IN (SELECT value FROM json_each(?))) ORDER BY a.id`, projectId, JSON.stringify(sweepingIds(hub)));
 
 // 실행 중인 하위 배정이 맡은 경로. 위의 담당은 그동안 여기를 고치지 못한다
 export const lockedByChildren = (hub, id) => descendantsOf(hub, id)
