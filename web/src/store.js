@@ -25,10 +25,26 @@ const subscribe = (listener) => { listeners.add(listener); return () => listener
 
 const watched = new Map(); // 화면에 떠 있는 문제 → 보는 곳의 수
 const TRAINS = 'trains';
-let lookers = 0; // 순환선 화면이 떠 있는 수. 떠 있을 때만 기차 자료를 읽는다
+let lookers = 0; // 순환선이 보이는 화면(홈, 순환선)이 떠 있는 수. 떠 있을 때만 기차 자료를 읽는다
 const dirty = new Set();
 let busy = null;
 let reading = null; // 지금 읽는 것을 그만두게 하는 손잡이
+let riding = null; // 기차 자료를 읽는 것의 손잡이
+let isLate = false; // 기차 자료를 읽는 사이 또 바뀌었다
+
+// 기차 자료는 따로 읽는다. 늦거나 답이 없어도 홈의 목록과 요청 보내기가 기다리지 않는다
+function pullTrains() {
+  if (!lookers) return;
+  if (riding) { isLate = true; return; }
+  isLate = false;
+  riding = new AbortController();
+  const { signal } = riding;
+  call('/trains', undefined, { signal }).then((view) => ({ trains: share(hub.trains, view.trains), trainsError: null }), (error) => ({ trainsError: error.message })).then((read) => {
+    riding = null;
+    if (lookers && !signal.aborted) set(read);
+    if (isLate) pullTrains();
+  });
+}
 
 async function pull() {
   reading = new AbortController();
@@ -36,12 +52,9 @@ async function pull() {
   do {
     const ids = [...dirty].filter((id) => watched.has(id));
     dirty.clear();
-    const trains = lookers ? call('/trains', undefined, { signal }).then((view) => ({ trains: view.trains, trainsError: null }), (error) => ({ trainsError: error.message })) : null;
     const [state, ...views] = await Promise.all([call('/state', undefined, { signal }), ...ids.map((id) => call(`/issues/${id}`, undefined, { signal }).catch((error) => { if (signal.aborted) throw error; return { error: error.message }; }))]);
     set({ state: share(hub.state, state), failed: null, issues: share(hub.issues, { ...hub.issues, ...Object.fromEntries(ids.map((id, index) => [id, views[index]])) }) });
-    // 기차 자료가 늦거나 실패해도 다른 화면의 자료는 기다리지 않는다
-    const read = await trains;
-    if (read && lookers && !signal.aborted) set({ ...read, ...(read.trains && { trains: share(hub.trains, read.trains) }) });
+    pullTrains(); // 새 담당과 프로젝트를 안 뒤에 읽는다
   } while (dirty.size);
 }
 function refresh(ids = [...watched.keys()]) {
@@ -99,7 +112,7 @@ function open() {
 // 휴대폰은 화면을 끄거나 망이 바뀌면 끊긴 줄 모르고 이어진 척한다. 돌아오면 새로 잇고, 보고 있는 동안에도 이따금 읽어 본다
 const AWAY_MS = 5000;
 const CHECK_MS = 30_000;
-function reopen() { reading?.abort(); open(); }
+function reopen() { reading?.abort(); riding?.abort(); open(); }
 function stayFresh() {
   let left = null;
   const onShow = () => {
@@ -112,7 +125,7 @@ function stayFresh() {
   const check = setInterval(() => {
     if (!isTouch() || document.hidden || hub.pair) return;
     // 앞의 읽기가 아직도 안 끝났으면 죽은 연결을 붙들고 있는 것이다
-    if (busy || events.readyState !== EventSource.OPEN) reopen(); else refresh();
+    if (busy || riding || events.readyState !== EventSource.OPEN) reopen(); else refresh();
   }, CHECK_MS);
   document.addEventListener('visibilitychange', onShow);
   addEventListener('online', onNetwork);
@@ -133,13 +146,13 @@ export const loseRestart = () => set({ restart: { state: 'lost' } });
 export const useHub = () => useSyncExternalStore(subscribe, () => hub);
 export const current = () => hub;
 
-// 순환선 화면이 떠 있는 동안만 기차 자료를 새 내용으로 유지한다
+// 순환선이 보이는 동안만 기차 자료를 새 내용으로 유지한다. 떠날 때 읽은 것은 남겨, 홈을 다시 열 때 비었다가 차면서 아래 목록이 밀리지 않게 한다
 export function useTrains() {
   const { trains, trainsError } = useHub();
   useEffect(() => {
     lookers += 1;
     refresh([TRAINS]);
-    return () => { lookers -= 1; if (!lookers) set({ trains: null, trainsError: null }); };
+    return () => { lookers -= 1; if (!lookers) { riding?.abort(); set({ trainsError: null }); } };
   }, []);
   return { trains, error: trainsError, reload: () => refresh([TRAINS]) };
 }

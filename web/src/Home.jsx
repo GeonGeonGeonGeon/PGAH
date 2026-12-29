@@ -1,4 +1,5 @@
-// 첫 화면: 요청칸, 내가 답할 것, 진행 중인 문제, 내가 중단시킨 문제. 보류한 문제는 맨 아래에 접어 둔다.
+// 첫 화면: 요청칸, 내가 답할 것, 순환선, 진행 중인 문제, 내가 중단시킨 문제. 보류한 문제는 맨 아래에 접어 둔다.
+// 순환선은 프로젝트와 담당이 늘면 길어지므로 요청칸과 답할 것보다 아래에 둔다.
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { useActions } from './actions.js';
@@ -10,6 +11,7 @@ import { useNewProject } from './Projects.jsx';
 import { go, issuePath } from './route.js';
 import { act, useHub } from './store.js';
 import { isMoving, isStopped, openTodo } from './todos.js';
+import { Loops } from './Trains.jsx';
 
 // 좁은 화면에는 H 키가 없어 줄마다 단추를 붙인다
 const Held = ({ label, onPress, children }) => (useNarrow() ? <div className="held-line">{children}<Button size="sm" variant="ghost" label={label} onClick={onPress} /></div> : children);
@@ -58,6 +60,8 @@ export function Home() {
               </button></Held>
             ))}</div>
           </>}
+          <h2>순환선</h2>
+          <Loops isHome />
           {busy.length > 0 && <>
             <h2>진행 중</h2>
             <div className="box">{busy.map((issue) => (

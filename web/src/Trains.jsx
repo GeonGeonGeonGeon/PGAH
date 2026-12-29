@@ -1,4 +1,4 @@
-// 순환선 화면: 프로젝트마다 고리 하나를 두고 담당을 기차로 보인다. 일하는 기차는 고리를 돌고, 멈춘 기차는 서서 까닭을 보인다.
+// 순환선(홈과 순환선 화면이 함께 쓴다): 프로젝트마다 고리 하나를 두고 담당을 기차로 보인다. 일하는 기차는 고리를 돌고, 멈춘 기차는 서서 까닭을 보인다.
 // 레일과 기차는 캔버스에(trains/look.js), 이름과 하는 일은 진짜 단추로 그린다. 기차의 자리는 trains/yard.js 가 정한다.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
@@ -105,7 +105,7 @@ function paint(cell, clock, hot) {
   drawTrains(start(over), yard, infos, clock, hot);
 }
 
-function Board({ model, isStill }) {
+function Board({ model, isStill, isHome }) {
   const [width, setWidth] = useState(0);
   const [fonts, setFonts] = useState(0);
   const [open, setOpen] = useState(() => new Set());
@@ -229,10 +229,11 @@ function Board({ model, isStill }) {
   const { needs, yards } = model;
   return (
     <div className="trains" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => { live.current.press = null; }} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} onClick={onClick} onFocus={onFocus} onBlur={onBlur}>
-      <div className="train-needs" role="group" aria-label="내가 볼 기차">
+      {/* 홈에는 바로 위의 '내가 답할 것' 에 같은 일이 모두 있다 */}
+      {!isHome && <div className="train-needs" role="group" aria-label="내가 볼 기차">
         {needs.length > 0 ? <b>내가 볼 기차 {needs.length}</b> : <span className="quiet">{yards.length ? '지금 내가 볼 기차가 없습니다' : ''}</span>}
         <div ref={chips}>{needs.map((task) => <button key={task.id} type="button" className={`st-${task.st}`} data-go={task.issueId} data-focus={`chip:${task.id}`} data-chip="1" title={`${task.label} · ${task.detail}\n#${task.issueId} ${task.issue}`}><Sign st={task.st} /><b>{task.label}</b><span>{task.project} · {task.name}</span></button>)}</div>
-      </div>
+      </div>}
       <div ref={stage} className={`yards${isStill ? ' still' : ''}`} style={{ height: plan && yards.length ? plan.h : 0 }}>
         {plan?.items.map((item) => <YardView key={item.yard.id} item={item} cells={cells} going={going} open={open} />)}
       </div>
@@ -241,21 +242,28 @@ function Board({ model, isStill }) {
   );
 }
 
-export function Trains() {
+// 화면의 틀을 뺀 순환선. isHome: 홈의 요청칸 아래에 놓인 것
+export function Loops({ isHome = false }) {
   const { state } = useHub();
   const { trains, error, reload } = useTrains();
   const isStill = useCalm();
   const model = useMemo(() => (trains ? modelOf(state.projects, state.agents, trains) : null), [trains, state.projects, state.agents]);
   return (
+    <>
+      {error && <div className="box bad" role="alert">기차를 읽지 못했습니다: {error}{model && <div className="quiet">아래는 앞서 읽은 내용입니다.</div>}<div className="acts"><Button size="sm" label="다시 읽기" onClick={reload} /></div></div>}
+      {!model && !error && <p className="quiet" role="status">기차를 부르는 중</p>}
+      {model && !model.yards.length && (isHome ? <p className="quiet">지금은 일이 없습니다. 위에서 일을 맡기면 맡은 담당이 여기에서 기차로 돕니다.</p> : <div className="box"><h2>지금은 일이 없습니다</h2><p className="quiet">홈에서 일을 맡기면 그 프로젝트의 순환선이 생기고, 맡은 담당이 기차로 돕니다.</p></div>)}
+      {model && <Board model={model} isStill={isStill} isHome={isHome} />}
+      {model?.resting.length > 0 && <div className="train-rest"><b>일이 없는 프로젝트 {model.resting.length}</b><ul tabIndex={0} aria-label="일이 없는 프로젝트">{model.resting.map((project) => <li key={project.id}><i style={{ background: project.color }} />{project.name} <span>담당 {project.crew}명</span></li>)}</ul></div>}
+    </>
+  );
+}
+
+export function Trains() {
+  return (
     <main className="main">
       <Top title="순환선" />
-      <div className="body at-trains-body" data-scroll tabIndex={-1}>
-        {error && <div className="box bad" role="alert">기차를 읽지 못했습니다: {error}{model && <div className="quiet">아래는 앞서 읽은 내용입니다.</div>}<div className="acts"><Button size="sm" label="다시 읽기" onClick={reload} /></div></div>}
-        {!model && !error && <p className="quiet" role="status">기차를 부르는 중</p>}
-        {model && !model.yards.length && <div className="box"><h2>지금은 일이 없습니다</h2><p className="quiet">홈에서 일을 맡기면 그 프로젝트의 순환선이 생기고, 맡은 담당이 기차로 돕니다.</p></div>}
-        {model && <Board model={model} isStill={isStill} />}
-        {model?.resting.length > 0 && <div className="train-rest"><b>일이 없는 프로젝트 {model.resting.length}</b><ul tabIndex={0} aria-label="일이 없는 프로젝트">{model.resting.map((project) => <li key={project.id}><i style={{ background: project.color }} />{project.name} <span>담당 {project.crew}명</span></li>)}</ul></div>}
-      </div>
+      <div className="body at-trains-body" data-scroll tabIndex={-1}><Loops /></div>
     </main>
   );
 }

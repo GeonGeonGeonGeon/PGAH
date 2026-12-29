@@ -56,13 +56,15 @@ const SECRETS = [
 const START = String.raw`(?:(?<![\p{L}\p{N}_.~%/\\)\]}*$-])|(?<=\\[nrt]))(?:file://)?`;
 // Git Bash 꼴(/c/폴더, WSL·Cygwin 의 /mnt/c·/cygdrive/c)
 const BASH = `${START}(?:/(?:mnt|cygdrive))?`;
-const PERSON = String.raw`(?!\.\.\.|…)[^\\/\s"'<>|$%*{` + '`]+';
+// me·user 처럼 보기로 쓰는 이름은 뺀다. 이 PC 의 진짜 이름이 그것이면 아래의 '개인 폴더' 가 찾는다
+const SAMPLE = String.raw`(?!(?:me|you|user|username|yourname|name|example|Shared)(?![\p{L}\p{N}_.-]))`;
+const PERSON = String.raw`${SAMPLE}(?!\.\.\.|…)[^\\/\s"'<>|$%*{` + '`]+';
 const texts = (pattern) => each(pattern, ([text]) => ({ text, show: text }));
 const SHAPES = [
-  ['개인 경로', texts(/\b[A-Za-z]:[\\/]+Users[\\/]+(?!<|\.\.\.|…)[^\\/\s"'`<>|]+/gi)],
+  ['개인 경로', texts(new RegExp(String.raw`\b[A-Za-z]:[\\/]+Users[\\/]+${SAMPLE}(?!<|\.\.\.|…)[^\\/\s"'<>|` + '`]+', 'giu'))],
   ['개인 경로', texts(new RegExp(`${BASH}/[a-z]/+Users/+${PERSON}`, 'giu'))],
-  // 리눅스와 맥. me·user 처럼 보기로 쓰는 이름은 뺀다
-  ['개인 경로', texts(new RegExp(String.raw`(?<!(?<![A-Za-z])[A-Za-z]:)${START}/(?:home|Users)/+(?!(?:me|you|user|username|yourname|name|example|Shared)(?![\p{L}\p{N}_.-]))[^\\/\s"'<>|$%*{}()\[\],;:` + '`]+', 'gu'))],
+  // 리눅스와 맥
+  ['개인 경로', texts(new RegExp(String.raw`(?<!(?<![A-Za-z])[A-Za-z]:)${START}/(?:home|Users)/+${SAMPLE}[^\\/\s"'<>|$%*{}()\[\],;:` + '`]+', 'gu'))],
   // git@github.com 은 사람이 아니고, 주소의 '이름:비밀번호@' 는 위에서 본다
   ['메일 주소', texts(/(?<![\p{L}\p{N}_.+-])(?<!:\/\/[^\s/@]*:[^\s/@]*)(?!git@)[\p{L}\p{N}_.+-]+@(?!(?:[\w-]+\.)*example\.|users\.noreply\.)(?:[\p{L}\p{N}_-]+\.)+(?:com|net|org|io|dev|kr|edu|gov|ai|app|co|me|info|biz|jp|cn|tw|uk|us|de|fr|eu|ca|au|in|xyz|tech|cloud|한국)(?![\p{L}\p{N}_-]*[A-Za-z0-9])/giu)],
 ];

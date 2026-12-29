@@ -12,6 +12,7 @@ import { agentsOf, memoryText, profileOf, rosterRules } from './memory.js';
 import { besideText, seatsText } from './seats.js';
 import { keptText, unheardText } from './keep.js';
 import { briefText } from './overview.js';
+import { askText, startText } from './restart.js';
 
 export const SUMMARY_LIMIT = { owner: 300, lead: 800, worker: 600, verifier: 0 };
 export const MAX_SEND_BACKS = 2;
@@ -110,7 +111,8 @@ function landedLines({ merged, unmerged }) {
 export function reportText(hub, report) {
   const child = hub.store.get('assignments', report.assignment_id);
   const open = report.open.map((id) => hub.store.get('questions', id)).filter((item) => item.status === 'open');
-  const { changed, outside, unsure = [], unreported, unfounded } = report.files;
+  const { changed, outside, unsure = [], unreported, unfounded, unmerged } = report.files;
+  const { afterRestart } = report.body;
   const said = block(`보고 #${child.id} ${child.name} · ${{ done: '끝냄', partial: '일부만 끝냄', blocked: '막힘' }[report.result]}`, [
     plain(report.summary),
     ...report.checks.map((check) => `- ${check.id} ${check.what}: '${check.claimed}' 로 보고${check.command ? ` · ${check.command}` : ''}${check.note ? ` · ${plain(check.note)}` : ''}`),
@@ -127,7 +129,7 @@ export function reportText(hub, report) {
     unreported.length && `보고에 없는 변경: ${unreported.join(', ')}`,
     unfounded.length && `바꿨다고 했지만 그대로인 파일: ${unfounded.join(', ')}`,
     ...landedLines(report.files),
-  ])}`;
+  ])}${afterRestart ? `\n${askText(child.id, { why: plain(afterRestart.why), todo: plain(afterRestart.todo) }, unmerged)}` : ''}`;
 }
 
 const questionText = (item, from) => block(`질문 ${tag(item)} · #${from.id} ${from.name}`, [
@@ -199,7 +201,7 @@ function itemText(hub, item, { assignment, issue, told }) {
   const { body } = item;
   const store = hub.store;
   switch (item.kind) {
-    case 'assign': return assignment.role === 'verifier' ? verifierText(hub, issue, issue.rules.map(ruleLine)) : assignmentText(hub, assignment, issue);
+    case 'assign': return assignment.role === 'verifier' ? verifierText(hub, issue, issue.rules.map(ruleLine)) : [assignmentText(hub, assignment, issue), body.restart && startText(hub, body.restart)].filter(Boolean).join('\n\n');
     case 'message': return messageText(hub, body.messageId);
     case 'report': return reportText(hub, store.get('reports', body.reportId));
     case 'returned': return `[되돌려 보냄 ${assignment.send_backs}/${MAX_SEND_BACKS} · 배정 #${assignment.id}]\n${body.reason}\n고친 뒤 report 를 다시 부른다.`;
@@ -245,7 +247,7 @@ function recapText(hub, assignment, issue, items) {
 function childrenText(hub, assignment, shown, fresh) {
   const revivable = (child) => fresh && assignment.role === 'owner' && child.cancelled_by === 'owner';
   const children = childrenOf(hub, assignment.id).filter((child) => !shown.has(child.id) && child.status !== 'accepted' && (child.status !== 'cancelled' || revivable(child)));
-  return block('하위 배정', children.map((child) => `- #${child.id} ${child.name}: ${child.status === 'cancelled' ? `${child.reason} · rerun_assignment 로 다시 실행할 수 있음` : LABEL[child.status]}${child.status === 'reported' ? ` · 등급 ${lastReport(hub, child.id).level} · accept 나 send_back 이 필요함` : ''}`));
+  return block('하위 배정', children.map((child) => `- #${child.id} ${child.name}: ${child.status === 'cancelled' ? `${child.reason} · rerun_assignment 로 다시 실행할 수 있음` : LABEL[child.status]}${child.hold === 'restart' ? ' · 사용자가 허브를 재시작하면 저절로 시작함' : ''}${child.status === 'reported' ? ` · 등급 ${lastReport(hub, child.id).level} · accept 나 send_back 이 필요함` : ''}`));
 }
 
 export function buildPrompt(hub, { assignment, issue, project, items, fresh, session = null }) {

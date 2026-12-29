@@ -77,7 +77,7 @@ const forOwner = (text) => text?.replace(/내 답(을 기다)/g, '사용자의 �
 function jobLine(hub, { item, now }, names, more = []) {
   const wait = waitReason(hub, item);
   const line = !isActive(item) && isLive(hub, item.id) ? '멈추는 중, 프로세스가 끝나기를 기다림' : wait?.why ?? ((isActive(item) && item.status !== 'waiting_children') || item.status === 'failed' ? now.line : null);
-  return `  - ${join([`배정 #${item.id} ${names.get(item.id)}`, now.statusLabel, line !== now.statusLabel && cut(forOwner(line), 140),wait?.by && `막는 배정 #${wait.by}`, wait?.needsMe && '사용자가 답해야 풀림',
+  return `  - ${join([`배정 #${item.id} ${names.get(item.id)}`, now.statusLabel, line !== now.statusLabel && cut(forOwner(line), 140),wait?.by && `막는 배정 #${wait.by}`, wait?.needsMe && (item.hold === 'restart' ? '사용자가 재시작해야 풀림' : '사용자가 답해야 풀림'),
     now.since ? `시작 ${when(hub, now.since)}` : `맡긴 때 ${when(hub, item.created_at)}`, now.stall && `헛도는 것 같음: ${cut(now.stall, 120)}`, ...more])}`;
 }
 

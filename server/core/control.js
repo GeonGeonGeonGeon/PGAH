@@ -8,7 +8,7 @@ import { modelFor, rolesReady } from './models.js';
 import { answerFromUser, askedBy, askedToUser } from './questions.js';
 import { parseAnswers } from '../shared/answers.js';
 import { normalizePaths } from './paths.js';
-import { callAgent, headText, newFile, profileOf, rewriteProfile, writeProfiles } from './memory.js';
+import { callAgent, headText, newFile, profileOf, rewriteProfile, writable, writeProfiles } from './memory.js';
 import { withdrawTidies } from './tidy.js';
 import { blank, itemsOf, putItems, takeItems } from '../files/profiles.js';
 import { sweepQuiet } from './sweeps.js';
@@ -41,7 +41,7 @@ export function editAgent(hub, id, change) {
 // DB 만 바꾼다. 담당 파일은 부른 쪽이 쓴다
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
 function changeAgent(hub, id, { name, area, paths }) {
-  const agent = profileOf(hub, hub.store.get('agents', id));
+  const agent = writable(hub, hub.store.get('agents', id));
   const next = { name: name == null ? agent.name : agentName(name), area: area == null ? agent.area : oneLine(area), paths: paths ? normalizePaths(paths, agent.root) : agent.paths };
   if (next.name !== agent.name) {
     if (hub.store.one('SELECT id FROM agents WHERE project_id = ? AND name = ? AND id <> ?', agent.project_id, next.name, id)) throw new RuleError(`'${next.name}' 담당은 이미 있습니다`);
@@ -97,7 +97,7 @@ export function splitAgent(hub, id, { keep, others }) {
 // 기억을 toIds 의 담당들이 갖게 한다. 지금 담당이 toIds 에 없으면 그 담당에게서는 빠진다
 export function moveMemories(hub, fromId, toIds, ids) {
   return hub.store.tx(() => {
-    const read = (id) => { const agent = profileOf(hub, hub.store.get('agents', id)); return { ...agent, text: hub.profiles.read(agent.file) }; };
+    const read = (id) => { const agent = writable(hub, hub.store.get('agents', id)); return { ...agent, text: hub.profiles.read(agent.file) }; };
     const from = read(fromId);
     const own = itemsOf(from.text);
     const items = pickItems(from.name, own, ids);

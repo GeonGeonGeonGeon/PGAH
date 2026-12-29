@@ -77,7 +77,8 @@ export const blank = ({ title, area, paths }) => [`# ${title}`, '', `맡은 영�
 // 파일 이름에 쓸 수 없는 글자를 뺀다
 export const safeName = (name) => String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || '이름 없음';
 
-const JOURNAL = '.pending.json';
+// 쓰다 만 것을 적어 두는 파일. 프로젝트 폴더가 이 이름을 쓰면 아무것도 적지 못하므로 newFile 과 renameProfiles 가 비켜 간다
+export const JOURNAL = '.pending.json';
 export class Profiles {
   #cache = new Map();
   settled = false; // 쓰다 만 것이 남았는지 아직 보지 않았다(memory.js 의 settleProfiles)
@@ -100,7 +101,7 @@ export class Profiles {
   write(file, text) {
     const full = this.full(file);
     fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(`${full}.tmp`, text);
+    fs.writeFileSync(`${full}.tmp`, text, { flush: file === JOURNAL }); // 되돌릴 기록은 PC 가 갑자기 꺼져도 비지 않게 디스크까지 내려 쓴다
     replaceFile(`${full}.tmp`, full);
     this.#cache.delete(file);
   }
@@ -112,15 +113,35 @@ export class Profiles {
     this.write(JOURNAL, JSON.stringify({ token, files: changes.map(({ file, text }) => ({ file, before: this.read(file), after: text })) }));
     for (const { file, text } of changes) this.write(file, text);
   }
-  journal() { const text = this.read(JOURNAL); return text === null ? null : JSON.parse(text); }
+  // 잠겨서 못 읽으면 그대로 던진다. 다음에 다시 읽는다. 읽었는데 깨진 것은 다시 읽어도 같으므로, 되돌릴 내용이 남았을 수 있어 지우지 않고 다른 이름으로 치워 둔다
+  journal() {
+    const text = this.read(JOURNAL);
+    if (text === null) return null;
+    try { return JSON.parse(text); } catch {
+      let aside;
+      for (let n = 1; !aside || this.exists(aside); n += 1) aside = `.pending.broken-${n}.json`;
+      fs.renameSync(this.full(JOURNAL), this.full(aside));
+      this.#cache.delete(JOURNAL);
+      console.error(`담당 파일을 되돌릴 기록이 깨져 있어 ${this.full(aside)} 로 옮겨 두었습니다. 빠진 기억이 있으면 이 파일을 열어 보세요`);
+      return null;
+    }
+  }
   forget() { this.remove(JOURNAL); }
   undo() {
-    for (const { file, before, after } of (this.journal()?.files ?? []).reverse()) {
+    const { files = [], move } = this.journal() ?? {};
+    if (move && !this.exists(move.from) && this.exists(move.to) && !this.renameFolder(move.to, move.from)) throw new Error(`담당 폴더를 ${move.from} 로 되돌리지 못함`);
+    for (const { file, before, after } of files.reverse()) {
       const now = this.read(file);
       if (now === before) continue;
       if (now === null || now === after) { if (before === null) this.remove(file); else this.write(file, before); } else if (before !== null) this.write(file, putItems(now, itemsOf(before))); // 그사이 손으로 고친 파일은 빠진 기억만 되살린다
     }
     this.forget();
+  }
+
+  // 옮기기 전에 적어 두어, DB 에 저장하기 전에 꺼져도 undo 가 폴더를 제자리로 돌린다
+  moveFolder(from, to, token) {
+    this.write(JOURNAL, JSON.stringify({ token, move: { from, to } }));
+    return this.renameFolder(from, to);
   }
 
   // 프로젝트 이름이 바뀌면 폴더도 따라간다. 열어 둔 파일이 있어 못 옮기면 false

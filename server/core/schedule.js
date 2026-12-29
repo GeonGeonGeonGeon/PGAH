@@ -10,9 +10,10 @@ import { pendingOf } from './approvals.js';
 import { copyOf } from './areas.js';
 import { copyHold } from './workcopies.js';
 import { landingHold } from './landing.js';
+import { restartHold, restartWhy } from './restart.js';
 
 function holdOf(hub, assignment, issue, pick) {
-  const landing = landingHold(hub, assignment); // 시작을 기다리는 것이 아니라, 보고한 뒤 사본의 일을 원본에 합치는 중이다
+  const landing = landingHold(hub, assignment) ?? restartHold(hub, assignment); // 앞의 것은 시작을 기다리는 것이 아니라, 보고한 뒤 사본의 일을 원본에 합치는 중이다
   if (landing) return landing;
   if (assignment.not_before > hub.now()) return { hold: 'delay' };
   if (!pick) return { hold: 'model' };
@@ -95,6 +96,7 @@ export function waitReason(hub, item) {
   if (item.hold === 'copy') return { why: '일할 사본을 준비하는 중 · 끝나면 바로 시작', by: null, needsMe: false };
   if (item.hold === 'nocopy') return { why: `사본에서 시작하지 못함(${copyOf(hub, item)?.why}) · 잠시 뒤 저절로 다시 해 봄. 풀리지 않으면 설정에서 사본 방식을 끌 수 있음`, by: null, needsMe: false };
   if (item.hold === 'merge') return { why: copyOf(hub, item)?.why ?? '고친 것을 프로젝트 폴더에 합치는 중 · 끝나면 보고가 나감', by: null, needsMe: false };
+  if (item.hold === 'restart') { const why = restartWhy(hub, item); return why && { why, by: null, needsMe: true }; }
   if (item.hold === 'delay') {
     const alone = waitOf(hub, item);
     if (alone) return outage(alone.kind, item.provider);

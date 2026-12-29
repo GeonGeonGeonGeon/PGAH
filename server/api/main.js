@@ -19,6 +19,7 @@ import { Live } from './live.js';
 import { Stale } from './stale.js';
 import { startedWith } from './started.js';
 import { System, systemRoutes } from './system.js';
+import { keepUnseen } from './unseen.js';
 import { Updater, settled, unfinished } from './updater.js';
 
 const BASE = path.join(import.meta.dirname, '..', '..');
@@ -33,6 +34,7 @@ const log = (error) => {
   process.stderr.write(text);
   fs.appendFileSync(path.join(dataDir, 'logs', 'server.log'), text);
 };
+try { keepUnseen({ base: BASE, data: dataDir, copies: process.env.HUB_COPIES }); } catch (error) { log(error); } // 가리지 못해도 켠다
 
 // 업데이트 스크립트가 켠 새 서버는 확인이 끝날 때까지 일을 시작하지 않는다
 const trial = process.env.HUB_TRIAL;
@@ -68,6 +70,7 @@ const system = new System({ hub, live, base: BASE, close });
 system.version = version;
 system.updater = new Updater({ hub, live, base: BASE, dataDir, port, version, close, isBusy: () => system.building || isBusy(hub) });
 system.stale = new Stale({ hub, live, base: BASE, before: startedWith(), lock: path.join(dataDir, 'prepare.lock'), isBusy: () => system.building });
+hub.code = system.stale; // 재시작 뒤에 할 일이 이것을 보고 기다린다(core/restart.js)
 const health = { method: 'GET', pattern: /^\/health$/, open: true, handle: () => ({ ok: true, version, schema: store.version, pid: process.pid }) };
 const server = createServer({ port, key, devices, page, routes: [health, ...deviceRoutes(devices), ...agentRoutes(hub), ...systemRoutes(system), ...uiRoutes(hub, system)], ready, log });
 

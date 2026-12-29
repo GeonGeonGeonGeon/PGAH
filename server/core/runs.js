@@ -11,6 +11,7 @@ import { recordChanges } from './changes.js';
 import { takeReport } from './reporting.js';
 import { askedBy, askedTo } from './questions.js';
 import { halfDecided, pendingOf } from './approvals.js';
+import { isNewOrder, markNewOrder } from './repeats.js';
 import { announceStop, earlierRuns, isStopping } from './control.js';
 import { buildPrompt, systemText } from './prompt.js';
 import { toolsFor } from './tools.js';
@@ -49,11 +50,13 @@ export function launch(hub, assignment, issue, pick) {
   const session = sessionFor(hub, assignment, pick.provider, items);
   const prompt = buildPrompt(hub, { assignment, issue, project, items, fresh: !session, session });
   const cwd = folderOf(hub, assignment); // 원본이거나 이 배정의 사본
-  const runId = hub.store.insert('runs', {
+  const ordered = isNewOrder(hub, assignment, items); // 앞의 실행과 견주므로 새 실행을 적기 전에 본다
+  const runId =hub.store.insert('runs', {
     issue_id: issue.id, assignment_id: assignment.id, token: crypto.randomBytes(24).toString('hex'),
     provider: pick.provider, model: pick.model, effort: pick.effort, session_id: session, resumed: Boolean(session), copy_id: assignment.copy_id, started_at: now, progress_at: now,
   });
   deliver(hub, items, runId);
+  if (ordered) markNewOrder(hub, assignment, runId);
   move(hub, assignment.id, 'running', { provider: pick.provider, model: pick.model, effort: pick.effort, started_at: assignment.started_at ?? now });
   const run = hub.store.get('runs', runId);
   const spec = {

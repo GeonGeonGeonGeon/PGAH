@@ -195,6 +195,23 @@ test('모델이 없거나 도구 검사가 준비되지 않으면 그것을 알�
   assert.equal(h.status(a.root), 'running');
 });
 
+test('재시작을 기다리면 누를 것과 까닭을 알리고, 사용자가 풀 수 있는 것으로 센다', () => {
+  const h = start();
+  h.hub.code = { old: () => [{ area: 'server', id: 'a' }], passed: () => false };
+  const { id, root } = h.issue('색 바꾸기');
+  h.ok(root, 'save_issue', { title: '색 바꾸기', level: 'L1', levelReason: '작음', rules: [{ kind: 'must', text: '된다' }] });
+  h.ok(root, 'delegate', { assignments: [job('화면', ['src'], { afterRestart: '고친 것이\n재시작해야 적용됨' })] }); h.end(root);
+  const lead = h.child(root, '화면');
+  const why = "허브 재시작을 기다림 · 왼쪽 아래 '서버 재시작'을 누르면 저절로 이어서 함 · 까닭: 고친 것이 재시작해야 적용됨";
+  assert.deepEqual(reason(h, lead), { why, by: null, needsMe: true });
+  const { progress, blocker, of, ...view } = shown(h, id);
+  assert.deepEqual([progress, view.why, blocker, of(lead).line], ['대기', why, null, why]);
+  h.hub.startedAt += 1;
+  assert.match(reason(h, lead).why, /^재시작했지만 필요한 코드가 아직 적용되지 않음 · '서버 재시작'을 한 번 더/);
+  h.hub.code.passed = () => true; h.hub.tick();
+  assert.equal(reason(h, lead), null);
+});
+
 // ── 화면에 나가는 자료 ── 두 목록과 문제 화면이 같은 까닭을 말하는지 보고, 그것을 준다
 function shown(h, id) {
   const { why, blocker, assignments, progress } = issueView(h.hub, id);

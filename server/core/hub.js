@@ -13,6 +13,7 @@ import { resumeTidies, retryTidies } from './tidy.js';
 import { resumeSweeps } from './sweeps.js';
 import { resumeCopies } from './workcopies.js';
 import { resumeLandings, sweepLandings } from './landing.js';
+import { restartFor } from './restart.js';
 
 export class Hub extends EventEmitter {
   #timer = null; #ticking = false; #again = false; #lastSweep = 0;
@@ -22,6 +23,7 @@ export class Hub extends EventEmitter {
     this.setMaxListeners(0);
     Object.assign(this, { store, blobs, attachments, profiles, runner, copying, config, prompts, base, now });
     this.models = new Models(models);
+    this.code = null; // 도는 코드가 폴더의 것보다 옛것인지 아는 것(api/stale.js). 서버의 본문이 켜기 전에 넣는다
     this.startedAt = now(); // 이보다 먼저 시작한 실행이 사라졌으면 서버도 함께 꺼졌던 것이다
     runner.connect({ events: (...args) => onEvents(this, ...args), exit: (...args) => onExit(this, ...args) });
   }
@@ -67,6 +69,7 @@ export class Hub extends EventEmitter {
     const running = this.store.one("SELECT id FROM runs WHERE assignment_id = ? AND status IN ('starting', 'running')", parent.id);
     if (running) this.store.after(() => this.runner.deny(running.id, lockedByChildren(this, parent.id)));
     const planned = this.store.get('issues', parent.issue_id).plan ? this.store.all("SELECT * FROM approvals WHERE issue_id = ? AND kind IN ('plan', 'split') AND status IN ('approved', 'auto') ORDER BY decided_at DESC, id DESC", parent.issue_id) : [];
+    const restart = list.some((item) => item.afterRestart) ? restartFor(this, parent.id) : null; // 재시작 뒤에 할 일이면 무엇을 기다릴지 함께 적는다
     return list.map((item) => {
       const id = this.store.insert('assignments', {
         issue_id: parent.issue_id, parent_id: parent.id, role: parent.role === 'owner' ? 'lead' : 'worker', agent_id: item.agentId ?? null,
@@ -75,7 +78,7 @@ export class Hub extends EventEmitter {
         ready_at: now, created_at: now, updated_at: now,
       });
       // 계획이 여럿 함께 돌 수 있다. 이 배정의 경로를 담은 계획을 적어 두어 남의 계획을 보지 않게 한다
-      post(this, id, 'assign', { planId: (planned.find((plan) => !outsideOf(plan.body.paths, item.paths).length) ?? planned[0])?.id });
+      post(this, id, 'assign', { planId: (planned.find((plan) => !outsideOf(plan.body.paths, item.paths).length) ?? planned[0])?.id, ...(item.afterRestart && { restart: { ...restart, why: item.afterRestart } }) });
       this.touch(parent.issue_id);
       return id;
     });

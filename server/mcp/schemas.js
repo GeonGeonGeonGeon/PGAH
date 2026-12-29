@@ -20,7 +20,9 @@ const fields = {
   context: text('받는 쪽이 모르는 사실'), paths: list(text('경로'), '고칠 수 있는 파일이나 폴더. 프로젝트 기준'),
   readOnly: { type: 'boolean', description: '파일을 고치지 않는 조사면 true' }, checks: list(check, '확인 방법'),
 };
-const assignment = (to) => object({ to: text(to), ...fields }, ['to', 'goal', 'rules', 'paths', 'readOnly', 'checks']);
+const assignment = (to, more = {}) => object({ to: text(to), ...fields, ...more }, ['to', 'goal', 'rules', 'paths', 'readOnly', 'checks']);
+// 허브 자신을 재시작해야만 이어 할 수 있는 일(core/restart.js)
+const LATER = { afterRestart: text('사용자가 이 허브(PGAH 서버)를 재시작해야만 할 수 있는 일일 때만, 재시작이 필요한 까닭을 사용자가 알아들을 쉬운 말로 적는다. AI 없이 기다리다가 재시작하면 저절로 시작하고, 필요한 코드가 이미 돌고 있으면 바로 시작한다. 기다리지 않게 바꾸려면 멈추고 이 칸 없이 새로 맡긴다', { maxLength: 200 }) };
 const ORDERED = text('다른 문제의 배정일 때만 적는다. 사용자가 이 문제에서 그 배정을 그렇게 하라고 시킨 말의 번호. [사용자 · M12] 의 M12, 물어서 받은 답이면 Q3. 시킨 말이 없으면 하지 않는다');
 const WHY = text('왜 그렇게 하는지 한 문장. 대화에 그대로 보이니 사용자가 알아들을 쉬운 말로 적는다', { maxLength: 200 });
 
@@ -42,6 +44,10 @@ const report = (role) => ({
       command: text('실제로 돌린 명령 그대로. 종료 코드가 없는 MCP 도구면 도구 이름'), exitCode: number('종료 코드. 오류 표시 없이 끝났으면 0. 진짜 값은 허브가 실행 기록에서 읽는다'), note: text('덧붙일 말'),
     }, ['id', 'level']), '확인한 것. 검사됨·실행됨은 command 와 exitCode 가 필요하고, 실행 기록에 없으면 판단으로 내려간다'),
     questions: list(question, '일을 막지는 않지만 정해야 할 것'),
+    ...(role === 'lead' && {
+      afterRestart: object({ why: text('재시작이 필요한 까닭 한 문장. 사용자가 알아들을 쉬운 말로', { maxLength: 200 }), todo: text('재시작 뒤에 할 일과 확인할 명령') }, ['why', 'todo'],
+        { description: '사용자가 이 허브(PGAH 서버)를 재시작해야만 이어 할 수 있는 일이 남았을 때만 적는다. 프로젝트의 앱이나 개발 서버를 다시 켜는 것은 해당하지 않는다. 지금 할 수 있는 일은 모두 마치고 result 를 partial 로 적는다. 남은 일은 오너가 이어받아, 재시작되면 저절로 시작하게 한다' }),
+    }),
   }, ['result', 'summary', 'changedFiles', 'checks', 'unverified']),
 });
 
@@ -88,7 +94,7 @@ const DEFINITIONS = {
       level: { type: 'string', enum: ['L2', 'L3'] }, reason: text('이 단계인 이유 한 줄'),
       text: text('사용자가 읽는 계획. 개발 지식 없이도 이해할 쉬운 말로 10줄 이내: 무엇이 달라지는지, 누가 무엇을 하는지, 어떻게 확인하는지'),
       risk: text('잘되던 기능이 안 되거나 오류가 날 위험이 있을 때만 적는다. 무엇이 왜 망가질 수 있는지 쉬운 말로. 도구나 명령을 쓴다는 것, 고칠 파일이 많다는 것만으로는 위험이 아니다. 없으면 뺀다'),
-      assignments: list(assignment('담당 이름'), '시작할 배정', { minItems: 1 }),
+      assignments: list(assignment('담당 이름', LATER), '시작할 배정', { minItems: 1 }),
     }, ['level', 'reason', 'text', 'assignments']),
   },
   propose_agent: {
@@ -169,7 +175,7 @@ export function toolsForRole(role, usable = [], memory = false) {
     if (name === 'report') return { name, ...({ owner: ownerReport, verifier: verifierReport }[role] ?? report(role)) };
     if (name === 'delegate') return {
       name, description: `${role === 'owner' ? '담당' : '작업자'}에게 배정 여러 개를 한 번에 만든다. 만들면 바로 시작한다. ${role === 'owner' ? '같은 담당에게 여러 개를 맡겨도 되고, 앞 배정이 진행 중이어도 덧붙일 수 있다. ' : ''}고칠 경로가 겹쳐도 함께 돌고, 같은 파일만 먼저 고친 쪽이 끝난 뒤에 고친다. 맡긴 뒤 턴을 끝낸다.`,
-      inputSchema: object({ assignments: list(assignment(role === 'owner' ? '담당 이름' : '작업자 이름(새로 짓는다)'), '배정', { minItems: 1 }) }, ['assignments']),
+      inputSchema: object({ assignments: list(role === 'owner' ? assignment('담당 이름', LATER) : assignment('작업자 이름(새로 짓는다)'), '배정', { minItems: 1 }) }, ['assignments']),
     };
     if (name === 'use_tool') return { ...DEFINITIONS.use_tool, name, description: `${DEFINITIONS.use_tool.description}\n${usable.map((tool) => `- ${tool.name}: ${tool.purpose}${tool.input ? ` / 입력: ${tool.input}` : ''}`).join('\n')}` };
     return { name, ...DEFINITIONS[name] };

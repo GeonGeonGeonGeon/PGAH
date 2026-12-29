@@ -9,8 +9,8 @@ const UNDO_MS = 60_000;
 const CONSENT = '이 폴더에 있는 훅과 MCP 설정이 확인 없이 실행됩니다. 동의해야 추가할 수 있습니다';
 
 export const liveProjects = (hub) => hub.store.all('SELECT * FROM projects WHERE removed_at IS NULL ORDER BY id');
-// 윈도우는 폴더 이름의 대소문자를 가리지 않는다
-const at = (hub, root) => hub.store.one('SELECT * FROM projects WHERE path = ? COLLATE NOCASE', root);
+// 윈도우는 폴더 이름의 대소문자를 가리지 않는다. 리눅스에서는 다른 폴더라, 같게 보면 다른 프로젝트의 담당과 기록이 돌아온다
+const at = (hub, root) => hub.store.one(`SELECT * FROM projects WHERE path = ?${process.platform === 'linux' ? '' : ' COLLATE NOCASE'}`, root);
 
 function folderOf(value) {
   const root = path.resolve(String(value ?? ''));

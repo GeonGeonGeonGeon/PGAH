@@ -1,6 +1,6 @@
-/* 순환선 화면. 자리는 trains/rail.js 가 정하고, 줄이 옮겨 가는 시간은 trains/yard.js 의 MOVE_SECONDS 와 같다 */
+/* 순환선(홈과 순환선 화면). 자리는 trains/rail.js 가 정하고, 줄이 옮겨 가는 시간은 trains/yard.js 의 MOVE_SECONDS 와 같다 */
 .at-trains-body { padding: 10px 20px 28px; scrollbar-gutter: stable; }
-.at-trains-body > .box { margin-bottom: 12px; }
+.at-trains-body > .box, .home > .box.bad { margin-bottom: 12px; }
 .at-trains-body > .box p { margin: 0; }
 .trains, .yards { position: relative; }
 

@@ -2,6 +2,7 @@
 import { callTool } from '../mcp/handlers.js';
 import { askDanger, detachDanger, takeDanger } from '../core/approvals.js';
 import { claim, track } from '../core/keep.js';
+import { checkRepeat } from '../core/repeats.js';
 import { HttpError } from './http.js';
 
 export function agentRoutes(hub) {
@@ -32,6 +33,11 @@ export function agentRoutes(hub) {
     }),
     // 바꿀 수 있는 명령의 시작과 끝, 고친 뒤의 내용. 옆 배정의 파일을 바꿨으면 되돌려 놓을 것을 답한다
     post(/^\/agent\/work$/, ({ body, request }) => track(hub, runOf(request), body)),
+    // 명령을 돌리기 직전에 묻는다. 고친 것 없이 거듭 실패한 명령이면 { ok: false, reason }
+    post(/^\/agent\/repeat$/, ({ body, request }) => {
+      if (typeof body.command !== 'string') throw new HttpError(400, 'command 가 없습니다');
+      return checkRepeat(hub, runOf(request), { command: body.command, ...(typeof body.shell === 'string' && { shell: body.shell }) });
+    }),
     post(/^\/agent\/confirm$/, async ({ body, request }) => {
       const run = runOf(request);
       if (run.ended_at) return { decision: 'deny', message: '이미 끝난 실행입니다' };

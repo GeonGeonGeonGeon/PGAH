@@ -1,11 +1,16 @@
 /* 홈, 변경 보기, MD 리더, 사용량, 설정,첫 실행, 팔레트 */
 .body { flex: 1; min-height: 0; padding: 20px 26px 40px; overflow-y: auto; outline: none; }
+/* 요청칸에 글을 쓰다 스크롤 막대가 생겨도 순환선의 폭이 바뀌지 않게 자리를 비워 둔다 */
+.body:has(> .home) { scrollbar-gutter: stable; }
+/* 순환선 화면과 옆 여백이 같아야 고리도 같은 폭에서 두 줄로 놓인다 */
+@media (width >= 960px) { .body:has(> .home) { padding-inline: 20px; } }
 .home { max-width: 1040px; margin: 0 auto; }
 .home .composer { margin: 0; padding: 14px 16px; }
 .home textarea { min-height: 62px; }
-.home h2 { display: flex; align-items: baseline; gap: 8px; margin: 26px 0 6px; font-size: 15px; font-weight: 600; }
-.home h2 small { font-size: 12px; font-weight: 400; color: var(--sub); }
-.home .box { padding: 3px 6px; }
+/* 제목과 상자의 모양은 홈의 목록에만 준다. 안에 든 순환선은 제 모양을 쓴다 */
+.home > h2 { display: flex; align-items: baseline; gap: 8px; margin: 26px 0 6px; font-size: 15px; font-weight: 600; }
+.home > h2 small { font-size: 12px; font-weight: 400; color: var(--sub); }
+.home .box:not(.bad) { padding: 3px 6px; }
 .card-line { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 8px; }
 .card-line:hover, .card-line:focus { background: var(--color-overlay-hover); }
 .card-line b { flex: none; max-width: 42%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

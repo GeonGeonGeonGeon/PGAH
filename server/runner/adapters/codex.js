@@ -110,7 +110,7 @@ function events(line) {
   if (!done) return item.type === 'web_search' ? [] : [tool];
   const failed = item.status === 'failed' || item.status === 'declined' || Boolean(item.error) || Boolean(item.result?.isError ?? item.result?.is_error) || (item.exit_code ?? 0) !== 0;
   const text = item.aggregated_output ?? item.error?.message ?? item.result?.content?.map((part) => part.text ?? '').join('\n') ?? '';
-  return [tool, { kind: 'tool_result', callId: item.id, isError: failed, exitCode: item.exit_code ?? (item.type === 'command_execution' && failed ? -1 : null), text: String(text).slice(0, 2000), ...(failed && { failure: failureOf(text) }) }];
+  return [tool, { kind: 'tool_result', callId: item.id, isError: failed, exitCode: item.exit_code ?? (item.type === 'command_execution' && failed ? -1 : null), text: String(text).slice(0, 2000), ...(item.status === 'declined' && { declined: true }), ...(failed && { failure: failureOf(text) }) }];
 }
 
 const LIMIT = /usage limit|usage_limit_reached|rate limit reached|hit your .{0,30}limit|out of credits|(credit|spend) limit|spend cap|quota exceeded/i;

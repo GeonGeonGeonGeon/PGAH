@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pending } from '../../scripts/prepare.js';
+import { covers } from '../core/paths.js';
 import { SERVER, codeNow, hashOf, sumOf } from './started.js';
 
 const LOOK_MS = 2000;
@@ -43,6 +44,31 @@ export class Stale {
     return this.hub.store.all(`SELECT DISTINCT p.path FROM runs r JOIN assignments a ON a.id = r.assignment_id JOIN issues i ON i.id = a.issue_id JOIN projects p ON p.id = i.project_id
       WHERE r.status IN ('starting', 'running') AND a.read_only = 0`).some((project) => path.resolve(project.path) === path.resolve(this.base));
   }
+
+  // ── 재시작 뒤에 할 일(core/restart.js) ── 지금 재시작해야 적용되는 것 [{ area, id }]. id 는 돌고 있는 서버 코드나 빌드된 화면의 것이다.
+  // 이따금 보는 답(#now)은 방금 합친 파일을 아직 모를 수 있어 바로 읽는다. 읽지 못하면 옛것으로 본다
+  old() {
+    let page = true;
+    try { const wanted = pending(this.base); page = wanted.libraries || wanted.page; } catch { /* 지금 바뀌는 중이다 */ }
+    return [codeNow(this.base) !== this.#started && 'server', page && 'web'].filter(Boolean).map((area) => ({ area, id: this.#idOf(area) }));
+  }
+
+  // 앞서 old() 가 준 것이 이제 모두 새것으로 도는가. 그 뒤에 폴더가 또 바뀐 것은 상관없다. 고친 것을 되돌려 재시작할 것이 없어졌어도 참이다
+  passed(places) {
+    if (this.#building()) return false; // 곧 재시작한다
+    const left = places.filter(({ area, id }) => [null, id].includes(this.#idOf(area))).map(({ area }) => area);
+    if (!left.length) return true;
+    if (left.some((area) => this.#now?.areas.includes(area))) return false;
+    return !this.old().some(({ area }) => left.includes(area));
+  }
+
+  #idOf(area) {
+    if (area === 'server') return this.#started;
+    try { return fs.readFileSync(path.join(this.base, 'web', 'dist', '.prepared'), 'utf8') || null; } catch { return null; } // 빌드하는 동안에는 없다
+  }
+
+  // 이 허브의 폴더를 고치는 프로젝트이고, 파일들 가운데 재시작해야 적용되는 것이 있는가
+  isMine(folder, files) { return path.resolve(folder) === path.resolve(this.base) && files.some((file) => covers([...SERVER, ...PAGE], file.replaceAll('\\', '/'))); }
 
   async look() {
     if (this.#building()) return;

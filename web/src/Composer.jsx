@@ -19,7 +19,7 @@ import { openAdd } from './Projects.jsx';
 import { go, issuePath } from './route.js';
 import { act, useHub } from './store.js';
 import { useStored, writeStored } from './stored.js';
-import { problem, toast } from './toasts.js';
+import { problem } from './toasts.js';
 
 export const NEW = 'new';
 const ADD = 'add';
@@ -92,8 +92,7 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
     });
     setBusy(false);
     if (!made) return;
-    if (apart) toast({ title: '새 문제로 보냈습니다', text: body.text.slice(0, 80) || now.files[0]?.name, actions: [{ label: '열기', run: () => go(issuePath(made.id)) }] });
-    else if (isNew) go(issuePath(made.id));
+    if (opens) go(issuePath(made.id));
   };
 
   const onKeyDown = (event) => {

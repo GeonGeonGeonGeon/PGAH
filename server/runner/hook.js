@@ -341,12 +341,27 @@ const REWRITE = {
   hidden: '무엇을 돌리는지 볼 수 없어 실행하지 않았습니다. 사용자에게 묻지 말고, 부호화하거나 다른 명령의 출력을 셸에 넘기는 대신 돌릴 명령을 그대로 풀어 적어 다시 하세요',
 };
 
+// 고친 것 없이 거듭 실패한 명령인지 허브에 묻는다(core/repeats.js). 명령마다 묻는 것이라 한 번만 묻고, 답을 듣지 못하면 막지 않고 돌게 둔다
+const REPEAT_WAIT_MS = 5000;
+async function repeated(guard, command) {
+  if (!guard.url || !guard.callId) return null;
+  try {
+    const response = await fetch(`${guard.url}/agent/repeat`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${guard.token}` }, body: JSON.stringify({ command, shell: guard.shell }), signal: AbortSignal.timeout(REPEAT_WAIT_MS) });
+    if (!response.ok) throw new Error(`허브의 답 ${response.status}`);
+    const answer = await response.json();
+    return answer.ok === false && typeof answer.reason === 'string' ? answer.reason : null;
+  } catch (error) { log({ repeat: error.message }); return null; }
+}
+
 async function checkShell(guard, command, cwd) {
   const blocked = forbidden(command);
   if (blocked) return `${blocked} 는 사용자가 직접 합니다. 다른 방법으로 시도하지 말고, 필요하면 보고에 적으세요`;
   if (runsPairing(command, cwd, guard.shell)) return '기기 등록과 외부 접속 설정(scripts/pair.js)은 사용자가 직접 합니다. 다른 방법으로 시도하지 말고, 필요하면 보고에 적으세요. 이 파일을 읽고 검색하는 것은 됩니다';
   if (touchesHub(guard, command)) return HUB_OFF;
   if (guard.source && (isSource(guard, cwd) || namesSource(guard, command)) && effectOf(command, { cwd, shell: guard.shell }) !== 'view') return `원본 프로젝트 폴더(${guard.source.replace(/\\/g, '/')})에서는 보기만 할 수 있습니다. 작업 폴더인 사본으로 옮겨(cd "${guard.root.replace(/\\/g, '/')}") 원본의 경로 없이 다시 하세요. 보고하면 허브가 원본에 합칩니다`;
+  // 자리를 받거나 사용자에게 묻기 전에 본다
+  const again = await repeated(guard, command);
+  if (again) return again;
   // Codex 는 셸로 부른 apply_patch 도 돌린다. 고칠 파일을 알 수 있을 때만 편집 도구처럼 본다
   const segments = /patch/i.test(command) ? flatten(command, 0, guard.shell) : [];
   if (segments.some(({ name, args }) => /^apply_?patch$/.test(name) || args.includes('--codex-run-as-apply-patch'))) {

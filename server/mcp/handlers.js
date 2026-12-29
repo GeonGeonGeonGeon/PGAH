@@ -20,11 +20,13 @@ import { beginTool, endTool } from './registered.js';
 import { canSettleFinding } from '../core/verify.js';
 import { issueText, projectText } from '../core/overview.js';
 import { folderOf } from '../core/areas.js';
+import { isStuck, needsRestart, restartHold, settleLeft, unleft } from '../core/restart.js';
 
 // 위험이 없는데 빈칸으로 두지 않고 '없음' 이라고 적는 모델이 있다
 const NO_RISK = /^((특별한 |별다른 )?(위험(은|이)? ?)?(없음|없다|없습니다)|none|no|n\/a|-)?\.?$/i;
 const BLOCKED = '다른 배정이 고치는 중이라 막힌 파일이 남았습니다';
 const LOST = '살펴본 뒤 report 를 다시 부르세요';
+const UNLEFT = '재시작 뒤에 할 일을 아직 맡기지 않았습니다';
 const END_TURN ='이제 턴을 끝내세요. 결과가 오면 허브가 깨웁니다';
 
 function child(ctx, id) {
@@ -90,7 +92,11 @@ const L2_ONE = 'L2 는 담당 한 명에게 맡깁니다. 한 담당에게 배�
 const APART = '사용자가 새로 시킨 말이고 지금 일과 따로 할 수 있으면 split_issue 로 떼어 내세요. 새 문제에서 바로 시작합니다';
 const activeLeads = (hub, id) => childrenOf(hub, id).filter((item) => item.role === 'lead' && isActive(item));
 
-const created = (ids, list) => `배정했습니다: ${ids.map((id, index) => `#${id} ${list[index].to}`).join(', ')}. ${END_TURN}`;
+function created(hub, ids, list) {
+  const waiting = ids.filter((id) => restartHold(hub, hub.store.get('assignments', id)));
+  const restart = waiting.length ? ` ${waiting.map((id) => `#${id}`).join(', ')} 은 AI 없이 기다리다가 사용자가 허브를 재시작하면 저절로 시작합니다. 재시작을 눌러야 하는 까닭을 사용자에게 한두 문장으로 적으세요. 그동안 같은 일을 다시 맡기거나 확인시키지 마세요.` : '';
+  return `배정했습니다: ${ids.map((id, index) => `#${id} ${list[index].to}`).join(', ')}.${restart} ${END_TURN}`;
+}
 
 // 오너의 배정이 지금 단계와 올린 계획에 맞는지. begun 은 있던 배정을 다룰 때 이미 시작을 허락받은 경로(begunOf)
 function checkLevel({ hub, me, issue }, list, begun = null) {
@@ -158,14 +164,14 @@ function recheck(ctx, target, patch = {}) {
 
 function ownerDelegate(ctx, list) {
   checkLevel(ctx, list);
-  return created(ctx.hub.createAssignments(ctx.me, list), list);
+  return created(ctx.hub, ctx.hub.createAssignments(ctx.me, list), list);
 }
 
 // 담당은 받은 경로 안에서 승인 없이 나눈다. 벗어나는 것은 checkAssignments 가 막는다
 function leadDelegate({ hub, me }, list) {
   // 앞 버전이 올린 나누기 승인이 남아 있을 수 있다. 뒤늦게 승인되면 같은 일이 두 번 시작된다
   withdraw(hub, me.id, ['split']);
-  return created(hub.createAssignments(me, list), list);
+  return created(hub, hub.createAssignments(me, list), list);
 }
 
 // 규칙을 빠뜨리지 않았는지, 지적마다 따져 볼 근거가 있는지 본다
@@ -224,7 +230,7 @@ const HANDLERS = {
     const text = args.text.trim();
     const request = { assignment: me, run, title: `${args.level} 계획`, body: { level: args.level, reason: args.reason, text: risk ? `${text}\n\n**위험**: ${risk}` : text, risk, paths, assignments } };
     const kept = cards.length > same.length ? ' 다른 곳을 고치는 앞의 계획은 그대로 승인을 기다립니다.' : '';
-    if (!risk) return `계획을 대화에 남기고 바로 시작했습니다.${kept} ${created(startPlan(hub, request), assignments)}`;
+    if (!risk) return `계획을 대화에 남기고 바로 시작했습니다.${kept} ${created(hub, startPlan(hub, request), assignments)}`;
     requestApproval(hub, { ...request, kind: 'plan' });
     return `위험이 있는 계획이라 사용자에게 물었습니다.${kept} 승인되면 적은 배정이 바로 시작됩니다. ${END_TURN}`;
   },
@@ -352,6 +358,8 @@ const HANDLERS = {
     if (target.status !== 'reported') throw new RuleError(`#${id} 은 '${LABEL[target.status]}' 상태라 되돌려 보낼 수 없습니다${target.status === 'failed' ? '. 다시 하려면 delegate 로 새로 맡기고, 아니면 위에 알리세요' : ''}`);
     // 다른 문제의 지시로 이 문제의 배정 하나만 되살아났을 때다. 되살리라고 한 것이 아니면 보고해 둔 일도 다시 시키지 않는다
     if (ctx.me.role === 'owner' && heldByUser(hub, target)) throw new RuleError(`#${id} 이 보고한 뒤 사용자가 이 문제를 통째로 멈췄습니다. 사용자가 새로 지시하기 전에는 다시 시킬 수 없습니다. 이대로 괜찮으면 accept 하고, 아니면 ask_user 로 물으세요`);
+    // 옛 코드로 도는 허브에서 다시 시키면 같은 곳에서 또 막혀 보고와 되돌려 보내기만 되풀이된다
+    if (isStuck(hub, id)) throw new RuleError(`#${id} 은 사용자가 허브를 재시작해야 이어 할 수 있는데 아직 재시작하지 않았습니다. accept 하고, 재시작 뒤에 할 일은 delegate 에 afterRestart 를 적어 맡기세요. 재시작하지 않아도 되는 빠진 일이 있으면 afterRestart 없이 따로 맡기세요`);
     if (target.send_backs >= MAX_SEND_BACKS) throw new RuleError(`#${id} 은 이미 ${MAX_SEND_BACKS}번 되돌려 보냈습니다. ${ctx.me.role === 'owner' ? 'ask_user' : 'ask_up'} 로 위의 결정을 받으세요`);
     post(hub, id, 'returned', { reason });
     move(hub, id, 'returned', { send_backs: target.send_backs + 1 });
@@ -371,10 +379,16 @@ const HANDLERS = {
   who_else: ({ hub, me, project }) => besideText(hub, me, project.id, { all: true }) || '함께 도는 배정이 없습니다',
 
   report(ctx, args) {
-    const { hub, me, run, issue } = ctx;
+    const { hub, me, run, issue, project } = ctx;
     if (me.role === 'verifier') return verifierReport(ctx, args);
     const undone = unsettledOf(hub, me.id);
-    if (undone.length) throw new RuleError(`아직 끝나지 않은 하위 배정이 있습니다: ${undone.map((item) => `#${item.id} ${item.name}(${LABEL[item.status]})`).join(', ')}. 보고된 것은 accept 나 send_back 하고, 진행 중이면 턴을 끝내고 기다리세요`);
+    if (undone.length) throw new RuleError(`아직 끝나지 않은 하위 배정이 있습니다: ${undone.map((item) => `#${item.id} ${item.name}(${item.hold === 'restart' ? '재시작을 기다림' : LABEL[item.status]})`).join(', ')}. 보고된 것은 accept 나 send_back 하고, 진행 중이면 턴을 끝내고 기다리세요${undone.some((item) => item.hold === 'restart') ? '. 재시작을 기다리는 것이 있으면 재시작을 눌러야 하는 까닭을 사용자에게 한두 문장으로 적고 턴을 끝내세요. 재시작하면 허브가 이어서 시작합니다' : ''}`);
+    // 남은 일을 잊고 끝냈다고 하면 재시작해도 이어지지 않는다. 할 필요가 없어졌을 수도 있으니 한 실행에 한 번만 되묻는다
+    const left = me.role === 'owner' ? unleft(hub, me.id) : [];
+    if (left.length && !hub.store.one("SELECT 1 AS x FROM calls WHERE run_id = ? AND tool = 'report' AND instr(result_json, ?) > 0", run.id, UNLEFT)) throw new RuleError(`${UNLEFT}: ${left.map((item) => `#${item.assignment_id} ${flat(item.body.afterRestart.todo)}`).join(' / ')}. delegate 에 afterRestart 를 적어 맡기고 턴을 끝내세요. 이제 할 필요가 없으면 report 를 그대로 다시 부르세요`);
+    settleLeft(hub, left);
+    if (args.afterRestart && args.result === 'blocked') throw new RuleError('막힘(blocked)으로 보고하면 고친 것이 프로젝트 폴더에 합쳐지지 않을 수 있어 재시작해도 적용되지 않습니다. result 를 partial 로 적으세요');
+    if (args.afterRestart && !needsRestart(hub, me, project, args.changedFiles)) throw new RuleError('허브는 이미 폴더에 있는 코드로 돌고 있어 재시작해도 달라질 것이 없습니다. 기다리지 말고 지금 이어서 하세요. 그래도 안 되면 afterRestart 를 빼고, 본 것과 까닭을 적어 보고하세요');
     const cards = pendingOf(hub, me.id);
     const waiting = cards.find((item) => item.kind === 'danger');
     if (waiting) throw new RuleError(`사용자 확인을 기다리는 명령이 있습니다: ${waiting.body.command}. 보고하지 말고 턴을 끝내세요. 답이 오면 허브가 깨웁니다`);
