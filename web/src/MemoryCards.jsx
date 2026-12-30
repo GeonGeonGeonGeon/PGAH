@@ -10,11 +10,11 @@ const Item = ({ item, sign, children }) => <div className="row memory"><div clas
 
 function Suggested({ issueId, items }) {
   const [busy, setBusy] = useState(false);
-  // 남은 것이 있으면 이 카드에 머물고, 다 정했으면 다음 답할 것으로 간다
+  // 남은 것이 있으면 이 카드에 머물고, 다 정했으면 이 문제에 남은 다음 카드로 간다
   const send = async (save, drop) => {
     setBusy(true);
     const work = () => call(`/issues/${issueId}/memories`, { save, drop });
-    await (save.length + drop.length < items.length ? act(work) : settle(issueId, work, { home: true }));
+    await (save.length + drop.length < items.length ? act(work) : settle(issueId, work));
     setBusy(false);
   };
   const ids = items.map((item) => item.id);
@@ -34,7 +34,7 @@ function Suggested({ issueId, items }) {
 
 function Tidy({ issueId, tidy }) {
   const [busy, setBusy] = useState(false);
-  const decide = async (approve) => { setBusy(true); await settle(issueId, () => call(`/tidies/${tidy.id}`, { approve }), { home: true }); setBusy(false); };
+  const decide = async (approve) => { setBusy(true); await settle(issueId, () => call(`/tidies/${tidy.id}`, { approve })); setBusy(false); };
   const lines = [...tidy.removed.map((item) => ['−', item]), ...tidy.added.map((item) => ['+', item])];
   return (
     <Card todo={`tidy:${tidy.id}`} by={tidy.by} title={`쌓인 기억 ${tidy.before}개를 ${tidy.after}개로 정리할까요?`}>

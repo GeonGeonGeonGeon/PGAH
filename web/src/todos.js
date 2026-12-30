@@ -1,4 +1,4 @@
-// 답할 것 사이를 옮겨 다닌다. 하나를 처리하면 같은 문제의 다음 것, 없으면 전체의 다음 것으로 간다.
+// 답할 것 사이를 옮겨 다닌다. 다른 문제로는 사용자가 누를 때만 가고, 하나를 처리한 뒤에는 보던 문제에 머문다.
 import { act, current } from './store.js';
 import { currentRoute, go, issuePath } from './route.js';
 import { readStored, writeStored } from './stored.js';
@@ -21,12 +21,12 @@ export function nextTodo() {
   openTodo(todos[(at + 1) % todos.length]);
 }
 
-// 답할 것 하나를 처리한다. home: 다음 것이 없을 때 홈으로 갈지
-export async function settle(issueId, work, { home = false } = {}) {
+// 답할 것 하나를 처리한다. 같은 문제에 남은 것이 있으면 그 카드로 초점을 옮긴다. 기다리는 사이 다른 화면으로 갔으면 끌고 오지 않는다
+export async function settle(issueId, work) {
   if (!await act(work)) return false;
-  const { todos } = current().state;
-  const next = todos.find((todo) => todo.issueId === issueId) ?? todos[0];
-  if (next) openTodo(next); else if (home) go('/');
+  const { view, id } = currentRoute();
+  const next = view === 'issue' && id === issueId && current().state.todos.find((todo) => todo.issueId === issueId);
+  if (next) openTodo(next);
   return true;
 }
 

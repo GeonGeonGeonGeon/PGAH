@@ -50,6 +50,7 @@ const Finish = ({ onComplete }) => (
   </section>
 );
 
+const AGAIN_MS = 600; // '완료' 를 두 번 누른 것이 그 자리에 새로 뜬 '완료 취소' 에 닿아도 되돌리지 않는다
 const NEAR = 80;
 // 열면 마지막 답변의 첫머리가 보이게 하고, 맨 아래를 보고 있을 때만 새 말을 따라간다
 function useFollow(id, ready, last) {
@@ -106,8 +107,10 @@ export function Issue({ id }) {
   const open = issue?.status === 'open';
   const isDone = view?.todos?.some((todo) => todo.kind === 'done');
   const isReview = open && (view.mark === 'review' || isDone);
-  const complete = () => settle(id, () => call(`/issues/${id}/complete`, {}), { home: true });
-  const reopen = () => act(() => call(`/issues/${id}/reopen`, {}));
+  const closed = useRef({ wasOpen: false, at: -AGAIN_MS });
+  useLayoutEffect(() => { closed.current = { wasOpen: open, at: closed.current.wasOpen && !open ? performance.now() : closed.current.at }; }, [open]);
+  const complete = () => settle(id, () => call(`/issues/${id}/complete`, {}));
+  const reopen = () => { if (performance.now() - closed.current.at >= AGAIN_MS) act(() => call(`/issues/${id}/reopen`, {})); };
   const stop = () => act(() => call(`/issues/${id}/stop`, {}));
   useActions({
     complete: open ? complete : null, reopen: issue?.status === 'done' ? reopen : null, stop: view?.canStop ? stop : null, changes: issue ? () => go(issuePath(id, 'changes')) : null,

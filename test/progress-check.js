@@ -139,6 +139,13 @@ async function start(who, home, config = {}) {
       await browser.press('프로젝트');
       return `${page.now} / ${page.state ?? '-'}`;
     },
+    // 완료한 문제가 그대로 보이고, 옮겨 갈 틈을 준 뒤에도 그 화면이다. left: 탭 제목에 보이는 남은 답할 것의 수
+    async stays(id, left) {
+      await until(async () => (await it.page()).top === '완료', '보던 문제가 완료로 바뀜');
+      await sleep(1500);
+      assert.deepEqual([await run('location.hash'), (await it.page()).top], [`#/issue/${id}`, '완료'], '보던 문제에 머문다');
+      assert.equal(Number(/^\((\d+)\)/.exec(await run('document.title'))?.[1] ?? 0), left, '남은 답할 것');
+    },
     calm: async () => { assert.deepEqual(browser.errors, [], '화면에서 난 오류가 없다'); assert.equal(await run('window.same'), true, '처음 연 화면 그대로다(새로고침되지 않음)'); },
   };
   return it;
@@ -186,10 +193,10 @@ async function flow(home) {
     assert.equal(lab.db('SELECT status FROM issues WHERE id = ?', id)[0].status, 'open');
     await it.everywhere(id, LOOK.review, '가 단추');
   });
-  await it.check("결과 아래의 '완료' 를 누르면 완료되고, 다음 답할 것이 없으면 홈으로 간다", async () => {
+  await it.check("결과 아래의 '완료' 를 누르면 완료되고, 답할 것이 하나도 없어도 홈으로 가지 않고 보던 문제에 머문다", async () => {
     await it.go(`#/issue/${id}`); await it.click('.box.review button');
     await until(() => lab.db('SELECT status FROM issues WHERE id = ?', id)[0].status === 'done', '완료됨');
-    await until(async () => /^#?\/?$/.test(await it.run('location.hash')), '홈으로');
+    await it.stays(id, 0);
   });
   await it.check('완료: 최근 작업과 검색에만 있고 단계 점이 모두 찬다', async () => {
     await it.go(`#/issue/${id}`);
@@ -264,7 +271,7 @@ async function waits(home) {
   const danger = await it.turn(plan.id, '화면');
   danger.fire('shell', 'npm publish'); // 아래에서 거부하므로 실행되지 않는다
   await it.check("명령 확인: 그 배정만 있으면 '다른 일' 이라고 하지 않는다", () => it.everywhere(plan.id, asked('작업', /^명령 확인$/, '명령 확인'), '다 승인'));
-  await it.check('거부하면 이어서 돈다', async () => { await it.go(`#/issue/${plan.id}`); await browser.press('거부'); await sleep(1500); /* 답하면 다음 답할 것으로 옮겨 간다 */ await it.everywhere(plan.id, LOOK.work, '다 승인'); });
+  await it.check('거부하면 이어서 돈다', async () => { await it.go(`#/issue/${plan.id}`); await browser.press('거부'); await sleep(1500); assert.equal(await it.run('location.hash'), `#/issue/${plan.id}`, '답해도 보던 문제에 머문다'); await it.everywhere(plan.id, LOOK.work, '다 승인'); });
 
   // 같은 파일을 기다림: 앞일이 끝남 / 중단됨 / 내 답을 기다림
   const holder = await it.working('라 앞일');
@@ -356,9 +363,9 @@ async function troubles(home) {
     await lab.api(`/api/issues/${three}/hold`, { held: false });
     await until(async () => (await it.home()).filter((line) => line.part.startsWith('내가 답할 것')).length === 3, '다시 셋');
   });
-  await it.check("'완료' 를 누르면 다음 답할 것으로 간다", async () => { await it.go(`#/issue/${three}`); await it.click('[data-complete]'); await until(async () => /#\/issue\/\d+/.test(await it.run('location.hash')) && !(await it.run('location.hash')).endsWith(`/${three}`), '다음 문제로'); assert.equal(statusOf(three), 'done'); assert.deepEqual([statusOf(one), statusOf(two)], ['open', 'open']); });
+  await it.check("'완료' 를 누르면 다른 문제에 답할 것이 남아 있어도 보던 문제에 머문다", async () => { await it.go(`#/issue/${three}`); await it.click('[data-complete]'); await it.stays(three, 2); assert.equal(statusOf(three), 'done'); assert.deepEqual([statusOf(one), statusOf(two)], ['open', 'open']); });
 
-  // 완료를 빠르게 두 번: 다음 답할 것이 같은 자리에 단추를 두고 열린다
+  // 완료를 빠르게 두 번: 보던 문제에 머물러 같은 자리에 '완료 취소' 가 바로 뜬다
   await it.run(`window.clicks = []; document.addEventListener('mousedown', (event) => window.clicks.push([Math.round(performance.now()), location.hash, event.target.closest('button')?.innerText ?? event.target.tagName]), true); true`);
   const pressed = async () => { const [first, second] = (await it.run('window.clicks')).slice(-2); return `실제 간격 ${second[0] - first[0]}ms, 첫째 ${first[1]} '${first[2]}', 둘째 ${second[1]} '${second[2]}'`; };
   for (const [where, selector, gap] of [['위쪽', '[data-complete]', 0], ['위쪽', '[data-complete]', 60], ['위쪽', '[data-complete]', 200], ['위쪽', '[data-complete]', 450], ['결과 아래', '.box.review button', 60], ['결과 아래', '.box.review button', 200]]) {
@@ -383,7 +390,7 @@ async function troubles(home) {
     const closed = before.filter((id) => !open().includes(id));
     assert.deepEqual(closed, [keyed[0]], `완료된 문제 ${closed.length}개`);
   });
-  // 완료 뒤에도 그 문제에 정할 것이 남으면 같은 자리의 단추가 '완료 취소' 로 바뀐다
+  // 완료 뒤에도 그 문제에 정할 것이 남으면 초점이 그 카드로 간다. 그때도 두 번째 누름이 완료를 되돌리지 않는다
   for (const gap of [120, 300]) {
     const memo = await it.working(`기억 ${gap}`);
     await memo.lead.tool('suggest_memory', { items: [{ kind: 'rule', text: `늘 이렇게 한다 ${gap}` }] });
