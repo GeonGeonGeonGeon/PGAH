@@ -12,11 +12,31 @@ const places = () => (LINUX ? [...folders(), localBin()] : [path.join(process.en
 // npm 으로 전역 설치한 패키지 안의 파일. 없으면 undefined. 리눅스는 실행 파일이 bin 에, 패키지는 그 옆의 lib/node_modules 에 있다
 export const inNpm = (file) => places().map((dir) => path.join(dir, ...(LINUX ? ['..', 'lib'] : []), 'node_modules', file)).find((item) => fs.existsSync(item));
 
+// 윈도우에서 'claude' 로 띄우면 실제로 도는 파일
+const inPath = () => folders().map((dir) => path.join(dir, 'claude.exe')).find((item) => fs.existsSync(item));
+
 export function claudeCommand() {
   if (LINUX) return places().map((dir) => path.join(dir, 'claude')).find((item) => fs.existsSync(item)) ?? 'claude';
-  if (folders().some((dir) => fs.existsSync(path.join(dir, 'claude.exe')))) return 'claude';
+  if (inPath()) return 'claude';
   const local = path.join(localBin(), 'claude.exe');
   return inNpm('@anthropic-ai/claude-code/bin/claude.exe') ?? (fs.existsSync(local) ? local : 'claude');
+}
+
+// 띄우는 Claude Code 를 설치한 방식에 맞는 올리는 명령(공식 문서). winget 것에 claude update 를 하면 올리지 않고 최신이라고만 답한다.
+// 방식을 모르면 문서가 두루 권하는 claude update 다. winget 이나 npm 명령은 Claude Code 를 하나 더 깔거나 실패할 수 있다
+export function claudeUpgrade() {
+  const command = claudeCommand();
+  const file = command === 'claude' ? inPath() : command;
+  if (!file) return 'claude update';
+  let real = file;
+  try { real = fs.realpathSync(file); } catch { /* 링크를 못 읽으면 보이는 경로로만 본다 */ }
+  // winget 은 Links 에 링크를 두고, 링크를 못 만드는 PC 에서는 Packages 안의 폴더를 PATH 에 넣는다
+  if ([file, real].some((item) => /[\\/]WinGet[\\/](Links|Packages)[\\/]|[\\/]Anthropic\.ClaudeCode_/i.test(item))) return 'winget upgrade Anthropic.ClaudeCode';
+  if (/[\\/]node_modules[\\/]@anthropic-ai[\\/]claude-code[\\/]/i.test(real)) return `npm install -g @anthropic-ai/claude-code@latest${LINUX && path.dirname(file) === localBin() ? ' --prefix ~/.local' : ''}`;
+  // 공식 설치 파일은 PATH 에 없을 수 있다. 그러면 이름만으로는 터미널에서 켜지지 않아 파일을 바로 가리킨다
+  if (folders().some((dir) => path.relative(dir, path.dirname(file)) === '')) return 'claude update';
+  if (LINUX) return '~/.local/bin/claude update';
+  return `${/[^\w\\:.-]/.test(file) ? `& "${file}"` : file} update`;
 }
 
 export function codexScript() {

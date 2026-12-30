@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { call } from './api.js';
+import { CloudOrg } from './CloudTask.jsx';
 import { EFFORT, chargeAt, paidText, unknown, when } from './format.js';
 import { LogLines } from './Messages.jsx';
 import { Blocker, Level, Mark, Paid, Since, Total, useTotal } from './parts.jsx';
@@ -31,7 +32,7 @@ function Node({ item, all, onDetail }) {
     </>
   );
 }
-export const Org = ({ view, onDetail }) => <Node item={view.assignments.find((item) => item.id === view.rootId)} all={view.assignments} onDetail={onDetail} />;
+export const Org = ({ view, onDetail }) => (view.cloud ? <CloudOrg cloud={view.cloud} /> : <Node item={view.assignments.find((item) => item.id === view.rootId)} all={view.assignments} onDetail={onDetail} />);
 
 const Part = ({ title, children }) => <div style={{ marginTop: 12 }}><div className="small">{title}</div>{children}</div>;
 

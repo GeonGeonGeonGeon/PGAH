@@ -37,8 +37,9 @@ function checkingOf(hub, issue, rows) {
   return found;
 }
 
+// 웹으로 보낸 문제에는 이 PC 에서 도는 배정이 없어 기차도 없다
 export function trainsView(hub) {
-  const issues = hub.store.all(`SELECT * FROM issues WHERE status = 'open' AND ${SHOWN}`);
+  const issues = hub.store.all(`SELECT * FROM issues WHERE status = 'open' AND ${SHOWN} AND id NOT IN (SELECT issue_id FROM clouds)`);
   const trains = issues.flatMap((issue) => {
     const state = issueState(hub, issue);
     const names = labelsOf(hub, issue.id);

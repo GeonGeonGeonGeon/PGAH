@@ -5,6 +5,7 @@ import { haltOf, saidOf } from './after.js';
 import { lastReport } from './evidence.js';
 import { pendingOf, withdraw } from './approvals.js';
 import { askedBy } from './questions.js';
+import { CLOUD_LABEL, cloudOf } from './cloud.js';
 import { grams, likeness } from '../shared/words.js';
 
 // 이 문제에 남은 사용자의 말. 떼어 낸 부분은 빠지고, 통째로 떼어 냈으면 빈 글이다
@@ -24,6 +25,12 @@ function searchIssues(hub, projectId, query, { exclude, limit = 5 }) {
     const own = [issue.title, issue.request, ...issue.rules.map((rule) => rule.text), ...issue.tried.map((item) => item.what)].join(' ');
     return { issue, score: likeness(wanted, own) };
   }).filter((item) => item.score >= 0.3).sort((a, b) => b.score - a.score || b.issue.updated_at - a.issue.updated_at).slice(0, limit);
+}
+
+// 사용자가 웹으로 보내기로 고른 말만 웹으로 간다. 그래서 다른 문제의 말을 웹에서 도는 문제로 옮기지 않는다(mergeInto)
+function webNote(hub, issueId) {
+  const cloud = cloudOf(hub, issueId);
+  return cloud ? ` · 클로드 코드 웹에서 도는 일(${CLOUD_LABEL[cloud.state]}), sameAs 로 옮길 수 없음` : '';
 }
 
 const MAX_JOBS = 8;
@@ -46,7 +53,7 @@ function byNumber(hub, issue, query) {
     const named = hub.store.get('issues', id);
     return [
       job && job.role !== 'owner' && home.project_id === issue.project_id && `${jobLine(job)}\n  ${home.id === issue.id ? '이 문제' : `문제 #${home.id} ${home.title}${home.status === 'open' ? '' : ' · 끝난 문제'}`}의 배정`,
-      named && named.id !== issue.id && named.project_id === issue.project_id && named.status !== 'merged' && `문제 #${id} ${named.title} · ${named.status === 'done' ? '완료함' : '진행 중'}${jobLines(hub, named)}`,
+      named && named.id !== issue.id && named.project_id === issue.project_id && named.status !== 'merged' && `문제 #${id} ${named.title} · ${named.status === 'done' ? '완료함' : '진행 중'}${webNote(hub, named.id)}${jobLines(hub, named)}`,
     ].filter(Boolean);
   });
 }
@@ -58,7 +65,7 @@ export function findIssues(hub, issue, query) {
   if (!found.length) return `${head}비슷한 문제가 없습니다. 이 문제로 계속하세요`;
   return `${head}${found.map(({ issue: item, score }) => {
     const report = lastReport(hub, rootOf(hub, item.id).id);
-    return `#${item.id} ${item.title} · ${item.status === 'done' ? '완료함' : '진행 중'} · 비슷함 ${Math.round(score * 100)}%\n  요청: ${item.request.slice(0, 120)}${report ? `\n  마지막 보고: ${report.summary.slice(0, 160)}` : ''}${jobLines(hub, item)}`;
+    return `#${item.id} ${item.title} · ${item.status === 'done' ? '완료함' : '진행 중'} · 비슷함 ${Math.round(score * 100)}%${webNote(hub, item.id)}\n  요청: ${item.request.slice(0, 120)}${report ? `\n  마지막 보고: ${report.summary.slice(0, 160)}` : ''}${jobLines(hub, item)}`;
   }).join('\n')}\n같은 증상을 다시 말했거나 그 결과를 고쳐 달라는 것이면 save_issue 의 sameAs 로 옮깁니다. 같은 파일이라도 새 기능이나 다른 증상이면 새 문제로 둡니다. 헷갈리면 ask_user 로 묻습니다`;
 }
 
@@ -113,6 +120,7 @@ export function homeOf(hub, issueId) {
 export function mergeInto(hub, { issue, root, targetId }) {
   const target = hub.store.get('issues', targetId);
   if (!target || target.project_id !== issue.project_id || target.id === issue.id || target.status === 'merged') throw new RuleError(`#${targetId} 로 옮길 수 없습니다`);
+  if (cloudOf(hub, target.id)) throw new RuleError(`#${target.id} 은 클로드 코드 웹에서 도는 일이라 옮길 수 없습니다. 이 문제로 계속하세요. 그쪽에서 이어야 할 일이면 사용자에게 #${target.id} 의 대화에 직접 말해 달라고 하세요`);
   if (childrenOf(hub, root.id).length) throw new RuleError('이미 배정을 시작한 문제는 옮길 수 없습니다');
   if (originsOf(hub, issue.id).has(target.id)) throw new RuleError(`#${target.id} 에서 상관없는 일이라 떼어 낸 말이라 되돌려 옮길 수 없습니다. 이 문제로 계속하세요`);
   // 다른 문제로 떼어 낸 말은 그쪽이 맡았으므로 남은 말만 옮긴다

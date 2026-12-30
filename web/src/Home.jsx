@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { useActions } from './actions.js';
 import { call } from './api.js';
+import { CloudTag } from './Cloud.jsx';
 import { Composer, Main, NEW } from './Composer.jsx';
 import { useNarrow } from './narrow.js';
 import { Mark, No, Progress, Since, Top, Usage, Worked } from './parts.jsx';
@@ -66,7 +67,7 @@ export function Home() {
             <h2>진행 중</h2>
             <div className="box">{busy.map((issue) => (
               <Held key={issue.id} label="보류" onPress={() => hold(issue.id, true)}><button type="button" className="card-line" data-line={issue.id} title={issue.why ? `${issue.title}\n${issue.why}` : undefined} onClick={() => go(issuePath(issue.id))}>
-                <Mark is={issue.mark} /><b><No id={issue.id} />{issue.title}</b><span className="t quiet">{issue.who}</span>{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}<span className="r">{issue.why ?? issue.now?.text}<Since at={issue.now?.since} /></span><Worked of={issue} />
+                <Mark is={issue.mark} /><b><No id={issue.id} /><CloudTag of={issue} />{issue.title}</b><span className="t quiet">{issue.who}</span>{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}<span className="r">{issue.why ?? issue.now?.text}<Since at={issue.now?.since} /></span><Worked of={issue} />
               </button></Held>
             ))}</div>
           </>}
@@ -74,7 +75,7 @@ export function Home() {
             <h2>중단한 문제</h2>
             <div className="box">{stopped.map((issue) => (
               <Held key={issue.id} label="보류" onPress={() => hold(issue.id, true)}><button type="button" className="card-line" data-line={issue.id} title={issue.why ? `${issue.title}\n${issue.why}` : undefined} onClick={() => go(issuePath(issue.id))}>
-                <Mark is={issue.mark} /><b><No id={issue.id} />{issue.title}</b><span className="t"><Progress of={issue} /></span><span className="r">{issue.why}</span><Worked of={issue} />
+                <Mark is={issue.mark} /><b><No id={issue.id} /><CloudTag of={issue} />{issue.title}</b><span className="t"><Progress of={issue} /></span><span className="r">{issue.why}</span><Worked of={issue} />
               </button></Held>
             ))}</div>
           </>}
@@ -82,7 +83,7 @@ export function Home() {
             <div style={{ marginTop: 20 }}>
               <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} 보류한 문제 {held.length}{!open && ` · ${held.map((issue) => `#${issue.id} ${issue.title}`).join(', ').slice(0, 80)}`}</button>
               {open && <div className="box" style={{ marginTop: 6 }}>{held.map((issue) => (
-                <Held key={issue.id} label="보류 풀기" onPress={() => hold(issue.id, false)}><button type="button" className="card-line" data-line={issue.id} data-held="" onClick={() => go(issuePath(issue.id))}><Mark is={issue.mark} /><b><No id={issue.id} />{issue.title}</b><span className="t">{issue.mark === 'stop' && <Progress of={issue} />}</span><Worked of={issue} />{!narrow && <span className="r">H 보류 풀기</span>}</button></Held>
+                <Held key={issue.id} label="보류 풀기" onPress={() => hold(issue.id, false)}><button type="button" className="card-line" data-line={issue.id} data-held="" onClick={() => go(issuePath(issue.id))}><Mark is={issue.mark} /><b><No id={issue.id} /><CloudTag of={issue} />{issue.title}</b><span className="t">{issue.mark === 'stop' && <Progress of={issue} />}</span><Worked of={issue} />{!narrow && <span className="r">H 보류 풀기</span>}</button></Held>
               ))}</div>}
             </div>
           )}

@@ -14,6 +14,7 @@ import { blank, itemsOf, putItems, takeItems } from '../files/profiles.js';
 import { sweepQuiet } from './sweeps.js';
 import { skipVerifier, verificationOf } from './verify.js';
 import { tidyCopies } from './workcopies.js';
+import { cannotStop, cloudOf, createCloudIssue, messageCloud } from './cloud.js';
 
 // 담당의 이름은 한 줄이다. 줄바꿈이 들어가면 대화의 한 줄 기록과 명단이 깨진다
 export function agentName(value) {
@@ -126,11 +127,13 @@ const textOrFiles = (text, files, empty) => {
   throw new RuleError(empty);
 };
 
-export function createIssue(hub, { projectId, text, models = null, files = [] }) {
-  if (!rolesReady(hub)) throw new RuleError('먼저 역할별 모델을 골라 주세요');
+// cloud 면 이 PC 의 모델을 쓰지 않고 클로드 코드 웹으로 보낸다(cloud.js)
+export function createIssue(hub, { projectId, text, models = null, files = [], cloud = false }) {
+  if (cloud !== true && !rolesReady(hub)) throw new RuleError('먼저 역할별 모델을 골라 주세요');
   const project = hub.store.get('projects', projectId);
   if (!project || project.removed_at) throw new RuleError('프로젝트를 골라 주세요');
   const request = textOrFiles(text, files, '요청이 비어 있습니다');
+  if (cloud === true) return createCloudIssue(hub, { project, request, files });
   const chosen = checkModels(hub, models);
   return hub.store.tx(() => openIssue(hub, { projectId, request, models: chosen, files }));
 }
@@ -140,6 +143,7 @@ export function sendMessage(hub, issueId, { text, files = [] }) {
   const body = textOrFiles(text, files, '보낼 말이 비어 있습니다');
   // 합쳐진 문제를 보던 화면에서 온 말은 합친 쪽 오너가 받는다. 그쪽의 질문은 보지 못하고 쓴 말이라 답으로 읽지 않는다
   const home = homeOf(hub, issueId);
+  if (cloudOf(hub, home)) return { id: messageCloud(hub, home, { text: body, files }) };
   const answers = files.length || home !== issueId ? null : parseAnswers(body, askedToUser(hub, issueId));
   if (answers) return { answered: answerFromUser(hub, issueId, answers) };
   return hub.store.tx(() => { const id = deliverMessage(hub, home, body, home === issueId ? null : { fromIssue: issueId }, files); hub.store.after(() => hub.tick()); return { id }; });
@@ -221,6 +225,7 @@ export function stop(hub, assignmentId, { by = 'user', reason = '사용자가 �
   return hub.store.tx(() => {
     const top = hub.store.get('assignments', assignmentId);
     if (!top) throw new RuleError('없는 배정입니다');
+    if (cloudOf(hub, top.issue_id)) { cannotStop(hub, top.issue_id); return 0; }
     if (!isActive(top) && !descendantsOf(hub, top.id).some(isActive)) throw new RuleError('이미 끝난 배정입니다');
     const targets = [top, ...descendantsOf(hub, top.id)].filter(isActive);
     // 담당은 이미 끝났고 작업자만 남았으면 그 작업자들이 직접 멈춘 것이 된다. 아니면 누가 멈췄는지가 남지 않는다
@@ -265,7 +270,8 @@ export function retry(hub, assignmentId, { by = 'user', reason = null } = {}) {
 export function complete(hub, issueId) {
   return hub.store.tx(() => {
     const root = rootOf(hub, issueId);
-    const busy = descendantsOf(hub, root.id).filter(isActive);
+    if (cloudOf(hub, issueId)?.state === 'sending') throw new RuleError('웹으로 보내는 중입니다. 잠시 뒤에 완료해 주세요');
+    const busy =descendantsOf(hub, root.id).filter(isActive);
     if (busy.length || ['queued', 'running', 'waiting_limit'].includes(root.status)) throw new RuleError('아직 진행 중입니다. 끝난 뒤에 완료하거나 먼저 중단하세요');
     if (root.status === 'reported') move(hub, root.id, 'accepted');
     else if (isActive(root)) { withdraw(hub, root.id); move(hub, root.id, 'cancelled', { reason: '사용자가 완료함', cancelled_by: 'complete' }); }
@@ -280,7 +286,7 @@ export function undoComplete(hub, issueId) {
     const root = rootOf(hub, issueId);
     if (hub.store.get('issues', issueId).status !== 'done') throw new RuleError('완료한 문제가 아닙니다');
     hub.store.update('issues', issueId, { status: 'open', closed_at: null, updated_at: hub.now() });
-    if (root.status === 'accepted') move(hub, root.id, 'reported');
+    if (root.status === 'accepted' && !cloudOf(hub, issueId)) move(hub, root.id, 'reported');
     hub.touch(issueId);
   });
 }

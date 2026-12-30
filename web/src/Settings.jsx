@@ -11,6 +11,7 @@ import { isTouch } from './narrow.js';
 import { askPermission } from './Notifier.jsx';
 import { Top, Usage } from './parts.jsx';
 import { Cleanup } from './Cleanup.jsx';
+import { Cloud } from './Cloud.jsx';
 import { Copies } from './Copies.jsx';
 import { Devices } from './Devices.jsx';
 import { ProfileList } from './Profiles.jsx';
@@ -96,6 +97,7 @@ function Projects() {
           <div key={project.id}>
             <div className="row"><div className="grow">{project.name}{project.isHub && <span className="quiet"> · 허브</span>}<div className="what mono">{project.path}</div>{project.missing && <div className="what tone-fail">폴더가 없습니다. 옮겼으면 고치기에서 다시 골라 주세요</div>}</div><Button size="sm" label="고치기" onClick={() => setEditing(project.id)} /><Button size="sm" label="제거" onClick={() => askRemove(project)} /></div>
             <Copies project={project} />
+            <Cloud project={project} />
           </div>
         )))}
       </div>

@@ -6,6 +6,7 @@ import { CodeDiff } from '@astryxdesign/core/CodeDiff';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { useActions } from './actions.js';
 import { call } from './api.js';
+import { CloudFiles } from './CloudTask.jsx';
 import { Composer, Main } from './Composer.jsx';
 import { patchDraft, useDraft } from './drafts.js';
 import { fileName, when } from './format.js';
@@ -114,8 +115,9 @@ export function Changes({ id, file: wanted }) {
   const narrow = useNarrow();
   const [, hideList] = usePanel('left');
   const issue = view?.issue;
+  const cloud = view?.cloud ?? null; // 클로드 코드 웹에서 하는 일은 이 PC 에서 바뀐 파일이 없다
   const load = () => call(`/issues/${id}/changes`).then(setData, (error) => problem(error.message));
-  useEffect(() => { if (view) load(); }, [id, changeKey(view)]);
+  useEffect(() => { if (view && !cloud) load(); }, [id, changeKey(view)]);
   const files = data?.files ?? [];
   const file = files.find((item) => item.path === wanted) ?? files[0];
   const show = (path) => go(`${issuePath(id, 'changes')}?file=${encodeURIComponent(path)}`);
@@ -150,15 +152,15 @@ export function Changes({ id, file: wanted }) {
           </>}
         </div>
       </SidePanel>
-      <Main of={id}>
+      <Main of={id} isWeb={Boolean(cloud)}>
         <Top title={file?.path ?? '변경 파일'}>
           {file && <span className="where" title={file.by.map((item) => item.goal).join('\n')}>{file.by.map((item) => `${item.name}${item.goal ? ` · ${item.goal.split('\n')[0]}` : ''}`).join(', ')}{file.outside && ' · 맡은 경로 밖'}</span>}
           {narrow && file && <Button size="sm" label={`파일 ${files.length}개`} onClick={() => hideList(false)} />}
           {file?.state === 'changed' && <Button size="sm" label="이 파일 되돌리기" onClick={() => undo(fileName(file.path), { file: file.path })} />}
           <Keyed id="changes"><Button size="sm" label="닫기" onClick={close} /></Keyed>
         </Top>
-        <div className="changes" ref={body} tabIndex={-1} data-scroll>{file ? <Diff key={file.path} issueId={id} file={file} /> : data && <p className="quiet">이 문제에서 바뀐 파일이 없습니다</p>}</div>
-        {issue && <Composer of={id} project={project} placeholder="줄 번호를 누르면 의견을 달 수 있습니다" sendLabel="오너에게 보내기" models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />}
+        <div className="changes" ref={body} tabIndex={-1} data-scroll>{file ? <Diff key={file.path} issueId={id} file={file} /> : cloud ? <CloudFiles /> : data && <p className="quiet">이 문제에서 바뀐 파일이 없습니다</p>}</div>
+        {issue && <Composer of={id} project={project} placeholder="줄 번호를 누르면 의견을 달 수 있습니다" sendLabel="오너에게 보내기" cloud={cloud} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />}
       </Main>
       {ask && <UndoDialog ask={ask} onClose={() => setAsk(null)} onDone={done} onAgain={again} />}
     </>

@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { useActions } from './actions.js';
 import { call } from './api.js';
 import { Cards } from './Cards.jsx';
+import { CloudState, CloudTask } from './CloudTask.jsx';
 import { Composer, Main } from './Composer.jsx';
 import { STEPS } from './format.js';
 import { MemoryCards } from './MemoryCards.jsx';
@@ -22,7 +23,7 @@ import { WANT, settle } from './todos.js';
 // 다섯 단계 가운데 온 자리에는 점 대신 상태 모양을 둔다. 기다리거나 답할 것이 있으면 단계 이름 옆에 그 상태도 적는다.
 // 아랫줄에는 지금 도는 중인지, 멈춰 있다면 무엇을 기다리는지, 막고 있는 작업이 무엇인지 적는다
 function Steps({ view }) {
-  const { step, skipped, mark, progress, why, blocker, assignments } = view;
+  const { step, skipped, mark, progress, why, blocker, assignments, cloud } = view;
   const look = (index) => (index === step ? 'now' : index > step ? undefined : skipped.includes(index) ? 'skip' : 'done');
   const here = STEPS[step] ?? '모두 끝남';
   const state = step < STEPS.length && progress !== here && progress ? progress : null;
@@ -36,7 +37,7 @@ function Steps({ view }) {
         ? <span key={title} className="now"><Mark is={mark} /><span>{name}{state && <b className={toneOf(mark)}>{state}</b>}</span></span>
         : <span key={title} className={look(index)} title={look(index) === 'skip' ? '이 문제에서는 거치지 않은 단계입니다' : undefined}><i />{title}</span>))}</div>
       <Worked of={view.issue} />
-      {mark === 'run' ? <div className="state tone-run">AI가 지금 일하고 있습니다</div> : (why || others) && <div className="state">{why && <><b className={toneOf(mark)}>{progress}</b> · {why}</>}{others && <span className="tone-run">{why && ' · '}다른 일은 계속 돌고 있습니다</span>}</div>}
+      {cloud ? <div className="state"><CloudState cloud={cloud} /></div> : mark === 'run' ? <div className="state tone-run">AI가 지금 일하고 있습니다</div> : (why || others) && <div className="state">{why && <><b className={toneOf(mark)}>{progress}</b> · {why}</>}{others && <span className="tone-run">{why && ' · '}다른 일은 계속 돌고 있습니다</span>}</div>}
       {blocker && <Blocker of={blocker} />}
     </div>
   );
@@ -80,7 +81,7 @@ export function Issue({ id }) {
   const [, hideRight] = usePanel('right');
   const issue = view?.issue;
   const base = useMemo(() => ({ projectId: issue?.projectId ?? null, dir: '' }), [issue?.projectId]);
-  const last = view?.messages?.at(-1)?.id;
+  const last = `${view?.messages?.at(-1)?.id} ${view?.cloud?.state}`; // 웹에서 하는 일은 새 말이 없어도 상태 카드가 바뀐다
   const [chat, onScroll] = useFollow(id, Boolean(issue), last);
 
   // 같은 문제로 판단돼 합쳐졌으면 기존 문제로 옮겨 준다
@@ -119,15 +120,15 @@ export function Issue({ id }) {
   const placeholder = !open ? '이어서 말하면 이 문제가 다시 열립니다' : view.mark === 'lim' ? '지금 보내면 충전 뒤에 전달됩니다' : view.questions.length ? '직접 써서 답해도 됩니다' : view.mark === 'run' ? `오너에게 말하기 · 실행 중에도 보낼 수 있습니다${apart}` : `오너에게 말하기${apart}`;
   return (
     <Base.Provider value={base}>
-      <Main of={id}>
+      <Main of={id} isWeb={Boolean(view.cloud)}>
         <Top mark={view.mark} no={issue.id} title={issue.title}>
           {issue.heldAt && <span className="quiet">보류함</span>}<Progress of={view} />{narrow ? <span className="push"><Button size="sm" label={`조직도 · 파일 ${view.fileCount}`} onClick={() => hideRight(false)} /></span> : <Usage />}
           {view.canStop && <Button size="sm" label="중단" tooltip="담당과 작업자를 모두 멈춥니다" onClick={stop} />}
           {open ? <Keyed id="complete"><Button data-complete size="sm" variant={isReview ? 'primary' : 'secondary'} label="완료" onClick={complete} /></Keyed> : <Button size="sm" label="완료 취소" onClick={reopen} />}
         </Top>
         <Steps view={view} />
-        <div className="chat" ref={chat} onScroll={onScroll} tabIndex={-1} data-scroll><Messages view={view} onDetail={setDetail} />{isReview && <Finish onComplete={complete} />}{open && <Cards view={view} />}<MemoryCards view={view} /></div>
-        <Composer key={id} of={id} project={project} placeholder={placeholder} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />
+        <div className="chat" ref={chat} onScroll={onScroll} tabIndex={-1} data-scroll><Messages view={view} onDetail={setDetail} />{view.cloud && <CloudTask view={view} />}{isReview && <Finish onComplete={complete} />}{open && <Cards view={view} />}<MemoryCards view={view} /></div>
+        <Composer key={id} of={id} project={project} placeholder={placeholder} cloud={view.cloud} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />
       </Main>
       <RightPanel view={view} onDetail={setDetail} />
       {detail && <AssignmentDialog id={detail} version={view.assignments.find((item) => item.id === detail)} onClose={() => setDetail(null)} />}

@@ -7,6 +7,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { runAction, useActions } from './actions.js';
 import { call } from './api.js';
+import { CLOUD_HINT, CloudTag } from './Cloud.jsx';
 import { groupOf, paidText, when } from './format.js';
 import { Icon } from './icons.jsx';
 import { useNarrow, usePanel } from './narrow.js';
@@ -35,9 +36,9 @@ export function SidePanel({ label, under = null, children }) {
 function Row({ issue, sums = issue, isOn, under = false, end = null }) {
   const total = useTotal(sums.spent);
   const money = paidText(sums.paid);
-  const hint = [issue.title, [issue.progress, issue.why].filter(Boolean).join(' · '), issue.blocker?.needsMe && `막고 있는 작업이 내 답을 기다리는 중 · ${ANSWER}`, total && `AI가 일한 시간 ${total}`, money && (sums.paid.cost ? `쓴 금액 ${money}` : money)].filter(Boolean).join('\n');
+  const hint = [issue.title, issue.cloud && CLOUD_HINT, [issue.progress, issue.why].filter(Boolean).join(' · '), issue.blocker?.needsMe && `막고 있는 작업이 내 답을 기다리는 중 · ${ANSWER}`, total && `AI가 일한 시간 ${total}`, money && (sums.paid.cost ? `쓴 금액 ${money}` : money)].filter(Boolean).join('\n');
   return <button type="button" className={`line two${under ? ' under' : ''}${isOn ? ' on' : ''}${issue.heldAt ? ' held' : ''}`} data-row data-issue={issue.id} aria-current={isOn || undefined} title={hint} onClick={() => go(issuePath(issue.id))}>
-    <Mark is={issue.mark} /><span className="lines"><span className="t"><No id={issue.id} />{issue.title}</span><span className="info">{issue.heldAt && <span className="progress">보류</span>}<Progress of={issue} />{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}{issue.why && <span className="why">{issue.why}</span>}{under && (total || money) && !issue.blocker?.needsMe && <span className="e worked">{total && <span className="total">{total}</span>}{money && <span className="paid">{money}</span>}</span>}{end && <span className="e">{end}</span>}</span></span>
+    <Mark is={issue.mark} /><span className="lines"><span className="t"><No id={issue.id} />{issue.title}</span><span className="info"><CloudTag of={issue} />{issue.heldAt && <span className="progress">보류</span>}<Progress of={issue} />{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}{issue.why && <span className="why">{issue.why}</span>}{under && (total || money) && !issue.blocker?.needsMe && <span className="e worked">{total && <span className="total">{total}</span>}{money && <span className="paid">{money}</span>}</span>}{end && <span className="e">{end}</span>}</span></span>
   </button>;
 }
 

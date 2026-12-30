@@ -1,22 +1,25 @@
-// 쓰던 글 한 벌: 글, 붙인 파일, 이번 모델, 변경 의견. 'new'(새 요청) 또는 문제 번호마다 따로 남는다.
+// 쓰던 글 한 벌: 글, 붙인 파일, 이번 모델, 변경 의견, 새 요청을 돌릴 곳. 'new'(새 요청) 또는 문제 번호마다 따로 남는다.
 import { upload } from './api.js';
 import { readStored, useStored, writeStored } from './stored.js';
 import { problem } from './toasts.js';
 
-const EMPTY = { text: '', files: [], models: null, notes: [], sent: null }; // sent: 보냈지만 받았다는 답을 아직 못 들은 것 { id, what }
+// cloud: 클로드 코드 웹으로 보낼지. 답이 끊긴 뒤 화면을 다시 열어도 다른 곳으로 또 보내지 않게 글과 함께 남긴다
+const EMPTY = { text: '', files: [], models: null, notes: [], cloud: false, sent: null }; // sent: 보냈지만 받았다는 답을 아직 못 들은 것 { id, what }
 const keyOf = (of) => `draft:${of}`;
 export const readDraft = (of) => ({ ...EMPTY, ...readStored(keyOf(of), null) });
 export function patchDraft(of, patch) {
   const now = readDraft(of);
   const next = { ...now, ...(typeof patch === 'function' ? patch(now) : patch) };
   if (isEmpty(next)) next.sent = null; // 지우고 새로 쓴 글은 앞의 것과 같아도 새 말이다
-  writeStored(keyOf(of), next.text || next.files.length || next.models || next.notes.length ? next : null);
+  writeStored(keyOf(of), next.text || next.files.length || next.models || next.notes.length || next.cloud ? next : null);
 }
 export function useDraft(of) {
   const [value] = useStored(keyOf(of), null);
   return value ? { ...EMPTY, ...value } : EMPTY;
 }
 export const isEmpty = (draft) => !draft.text.trim() && !draft.files.length && !draft.notes.length;
+// 돌릴 곳의 기본은 언제나 이 PC 다. 글 없이 웹만 골라 둔 것은 화면을 다시 열면 잊는다
+if (readDraft('new').cloud && isEmpty(readDraft('new'))) patchDraft('new', { cloud: false });
 
 // 의견을 글로 바꿔 쓴 말 뒤에 붙인다
 export const textOf = ({ text, notes }) => [text.trim(), ...notes.map((note) => `${note.path} ${note.line}행${note.side === 'old' ? '(고치기 전)' : ''} \`${note.code.trim().slice(0, 160)}\`\n→ ${note.text}`)].filter(Boolean).join('\n\n');
@@ -36,7 +39,7 @@ export function sendIdOf(of, to) {
 export function endSend(of, id, body) {
   const draft = readDraft(of);
   if (draft.sent?.id !== id) return;
-  if (JSON.stringify(bodyOf(draft)) === JSON.stringify(body)) writeStored(keyOf(of), null); else patchDraft(of, { sent: null });
+  if (JSON.stringify(bodyOf(draft)) === JSON.stringify(body)) writeStored(keyOf(of), null); else patchDraft(of, { sent: null, cloud: false });
 }
 
 // ── 파일 붙이기 ──

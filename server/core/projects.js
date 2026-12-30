@@ -4,6 +4,7 @@ import path from 'node:path';
 import { RuleError } from './states.js';
 import { stopIssue } from './control.js';
 import { renameProfiles } from './memory.js';
+import { linkState } from './cloud.js';
 
 const UNDO_MS = 60_000;
 const CONSENT = '이 폴더에 있는 훅과 MCP 설정이 확인 없이 실행됩니다. 동의해야 추가할 수 있습니다';
@@ -110,7 +111,7 @@ export function projectsView(hub) {
   const count = (table, id) => hub.store.one(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?${table === 'issues' ? " AND status <> 'merged'" : ''}`, id).n;
   return {
     projects: liveProjects(hub).map(({ id, name, path: folder, copies }) => ({
-      id, name, path: folder, copies: Boolean(copies), missing: !fs.existsSync(folder), codegraph: fs.existsSync(path.join(folder, '.codegraph')), isHub: path.resolve(folder) === path.resolve(hub.base ?? ''), moving: movingIn(hub, id).length,
+      id, name, path: folder, copies: Boolean(copies), missing: !fs.existsSync(folder), codegraph: fs.existsSync(path.join(folder, '.codegraph')), isHub: path.resolve(folder) === path.resolve(hub.base ?? ''), moving: movingIn(hub, id).length, cloud: linkState(hub, id),
     })),
     removed: hub.store.all('SELECT * FROM projects WHERE removed_at IS NOT NULL ORDER BY removed_at DESC').map(({ id, name, path: folder, removed_at: at }) => ({
       id, name, path: folder, at, missing: !fs.existsSync(folder), agents: count('agents', id), issues: count('issues', id),

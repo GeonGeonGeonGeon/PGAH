@@ -250,4 +250,16 @@ CREATE INDEX sends_created ON sends(created_at);
 // 13 · 보고할 때 이미 들은 알림인가(core/keep.js 의 markTold). 들은 것은 배정이 끝난 뒤에 다시 전하지 않는다
 `
 ALTER TABLE seat_notes ADD COLUMN told INTEGER;
+`,
+// 14 · 클로드 코드 웹으로 보낸 문제(core/cloud.js). cloud_links 는 프로젝트마다 하나인 예약 작업의 주소와 토큰이다.
+// projects 를 통째로 읽는 곳에 토큰이 딸려 가지 않게 따로 둔다
+`
+CREATE TABLE cloud_links (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id), url TEXT, token TEXT, created_at INTEGER NOT NULL
+);
+CREATE TABLE clouds (
+  id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL UNIQUE REFERENCES issues(id), state TEXT NOT NULL, branch TEXT NOT NULL,
+  session_id TEXT, url TEXT, commit_sha TEXT, error TEXT, problems_json TEXT NOT NULL DEFAULT '[]',
+  sent_at INTEGER, arrived_at INTEGER, created_at INTEGER NOT NULL
+);
 `];

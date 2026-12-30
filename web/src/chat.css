@@ -51,6 +51,12 @@
 .composer .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .composer .bar .end { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 4px 0; }
+/* 클로드 코드 웹으로 보내는 일 */
+.cloud-note { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 6px; margin: 8px 4px 0; color: var(--sub); font-size: 13px; }
+.cloud-problem { margin: 6px 0; color: var(--color-text-primary); }
+.cloud-receive { margin: 10px 0 4px; font-weight: 600; }
+.cloud-facts { margin-top: 8px; }
+@media (pointer: coarse) { .said .acts a { min-height: 36px; } }
 .models { display: grid; gap: 8px; }
 .models .row { min-height: 0; padding: 0; }
 .models .row > span:first-child { width: 56px; }

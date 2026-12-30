@@ -3,6 +3,7 @@
 import { RuleError } from './states.js';
 import { lastReport } from './evidence.js';
 import { leftOf } from './issues.js';
+import { cloudOf } from './cloud.js';
 
 const HOW = '[사용자 · M12] 의 M12 나, 물어서 받은 답이면 [답 Q3 · 사용자] 의 Q3 을 적으세요. 사용자가 시킨 적이 없으면 하지 말고 ask_user 로 물으세요';
 
@@ -27,6 +28,7 @@ export function orderedTarget(hub, { issue, root, id, message }) {
   const home = target && hub.store.get('issues', target.issue_id);
   if (home?.project_id !== issue.project_id) throw new RuleError(`#${id} 은 이 프로젝트의 배정이 아닙니다`);
   if (home.status !== 'open') throw new RuleError(`#${id} 은 ${home.status === 'done' ? '완료한' : '다른 문제로 합친'} 문제 #${home.id} 의 배정이라 다룰 수 없습니다`);
+  if (cloudOf(hub, home.id)) throw new RuleError(`문제 #${home.id} 은 클로드 코드 웹에서 도는 일이라 여기서 멈추거나 고칠 수 없습니다. 사용자에게 웹에서 직접 하라고 알리세요`);
   if (!['lead', 'worker'].includes(target.role)) throw new RuleError(`#${id} 은 문제 #${home.id} 의 ${target.role === 'owner' ? '오너' : '검증자'}입니다. 담당과 작업자의 배정만 다룰 수 있습니다`);
   if (!message) throw new RuleError(`#${id} 은 다른 문제 #${home.id} 의 배정이라 사용자가 시켰을 때만 다룹니다. message 에 ${HOW}`);
   const word = wordOf(hub, issue, root, message);

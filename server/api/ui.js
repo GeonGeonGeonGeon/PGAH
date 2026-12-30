@@ -19,6 +19,7 @@ import { decideMemories,profileView } from '../core/memory.js';
 import { decideTidy } from '../core/tidy.js';
 import { cleanUp, cleanupView } from '../core/cleanup.js';
 import { usageView } from '../core/usage.js';
+import { checkLink, linkView, resendCloud, saveLink } from '../core/cloud.js';
 import { listFolders, readMarkdown } from '../files/browse.js';
 import { HttpError } from './http.js';
 
@@ -70,6 +71,9 @@ export function uiRoutes(hub, system) {
     get(/^\/api\/projects\/(\d+)\/copies$/, ({ params }) => copiesView(hub, project(params))),
     post(/^\/api\/projects\/(\d+)\/copies$/, ({ params, body }) => setCopies(hub, project(params), body)),
     post(/^\/api\/projects\/(\d+)\/copies\/remove$/, ({ params, body }) => removeCopy(hub, project(params), body.name)),
+    get(/^\/api\/projects\/(\d+)\/cloud$/, ({ params }) => linkView(hub, project(params))),
+    post(/^\/api\/projects\/(\d+)\/cloud$/, ({ params, body }) => done(saveLink(hub, project(params), body))),
+    get(/^\/api\/projects\/(\d+)\/cloud\/check$/, ({ params }) => checkLink(hub, project(params))),
     post(/^\/api\/projects\/(\d+)\/agents$/, ({ params, body }) => ({ id: control.addAgent(hub, project(params), body) })),
     post(/^\/api\/agents\/(\d+)\/model$/, ({ params, body }) => done(control.setAgentModel(hub, agent(params), body.model))),
     get(/^\/api\/profiles$/, () => hub.store.all(`SELECT * FROM agents WHERE ${SHOWN} ORDER BY project_id, id`).map((item) => profileView(hub, item))),
@@ -85,6 +89,7 @@ export function uiRoutes(hub, system) {
     post(/^\/api\/issues$/, ({ body }) => once(hub, 'issues', body.sendId, () => ({ id: control.createIssue(hub, body) }))),
     get(/^\/api\/issues\/(\d+)$/, ({ params }) => issueView(hub, issue(params))),
     post(/^\/api\/issues\/(\d+)\/messages$/, ({ params, body }) => { const id = issue(params); return once(hub, `issues/${id}/messages`, body.sendId, () => control.sendMessage(hub, id, body)); }),
+    post(/^\/api\/issues\/(\d+)\/cloud\/resend$/, ({ params }) => done(resendCloud(hub, issue(params)))),
     post(/^\/api\/issues\/(\d+)\/answers$/, ({ params, body }) => ({ count: answerFromUser(hub, issue(params), body.answers) })),
     post(/^\/api\/issues\/(\d+)\/models$/, ({ params, body }) => done(control.setIssueModels(hub, issue(params), body.models))),
     post(/^\/api\/issues\/(\d+)\/hold$/, ({ params, body }) => done(control.hold(hub, issue(params), body.held === true))),

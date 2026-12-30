@@ -6,6 +6,7 @@ import { callAgent, pendingMemories } from './memory.js';
 import { pendingTidies } from './tidy.js';
 import { WAIT, waitOf } from './limits.js';
 import { waitReason } from './schedule.js';
+import { cloudOf } from './cloud.js';
 
 // 목록에 한 줄로 보일 글. 답변에 쓰는 꾸밈 기호는 뺀다
 const firstLine = (text) => (String(text ?? '').split('\n').find((line) => line.trim())?.trim() ?? '').replace(/^(#{1,6}|[-*>])\s+/, '').replace(/\*\*|`/g, '');
@@ -155,8 +156,27 @@ function waitWhy(hub, root, all, waiting, first) {
   return hub.paused ? '업데이트가 끝나기를 기다림' : '곧 시작'; // 막던 배정이 끝났으면 다음 점검 때 시작한다
 }
 
+// ── 웹으로 보낸 문제 ── 배정이 아니라 보낸 상태(cloud.js)를 따른다. 할 일의 종류가 failure 면 화면이 배정을 다시 시도하는 카드를 띄워서 cloud 로 따로 둔다
+const CLOUD = {
+  sending: { mark: 'run', step: WORK }, sent: { mark: 'run', step: WORK },
+  failed: { mark: 'fail', step: IDLE, kind: 'cloud', label: '웹에서 시작하지 못함', text: (row) => row.error },
+  unsure: { mark: 'ask', step: IDLE, kind: 'cloud', label: '웹에서 시작됐는지 확인', text: (row) => row.error },
+  arrived: { mark: 'review', step: RESULT, kind: 'done', label: '완료대기', text: () => '결과 브랜치가 올라옴. 웹에서 모두 끝났는지 확인해 주세요' },
+};
+function cloudState(issue, root, row) {
+  const isOpen = issue.status === 'open';
+  const { kind, label, text, ...now } = CLOUD[row.state];
+  const { mark, step } = isOpen ? now : { mark: 'ok', step: OVER };
+  // 화면은 열쇠가 done: 으로 시작하는 것을 눌러 들어오면 '완료' 단추로 데려간다(web/src/Issue.jsx)
+  const todos = isOpen && kind ? [{ key: `${kind}:cloud:${row.id}:${row.branch}:${row.state}`, kind, label, text: firstLine(text(row)), at: row.arrived_at ?? issue.updated_at, issueId: issue.id, issue: issue.title }] : [];
+  const progress = progressOf(mark, step);
+  return { root, all: [root], waiting: null, todos, mark, progress, why: progress === '응답대기' ? label : null, first: null, step, skipped: [CHECK] };
+}
+
 export function issueState(hub, issue) {
   const root = rootOf(hub, issue.id);
+  const cloud = cloudOf(hub, issue.id);
+  if (cloud) return cloudState(issue, root, cloud);
   const all = [root, ...descendantsOf(hub, root.id)];
   const waiting = waitingOf(hub, issue, all);
   const now = issue.status === 'open' ? todosOf(hub, issue, root, all, waiting) : [];

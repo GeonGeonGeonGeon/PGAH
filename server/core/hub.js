@@ -14,14 +14,16 @@ import { resumeSweeps } from './sweeps.js';
 import { resumeCopies } from './workcopies.js';
 import { resumeLandings, sweepLandings } from './landing.js';
 import { restartFor } from './restart.js';
+import { resumeClouds, sweepClouds } from './cloud.js';
 
 export class Hub extends EventEmitter {
   #timer = null; #ticking = false; #again = false; #lastSweep = 0;
 
-  constructor({ store, blobs, attachments = null, profiles, runner, copying = null, config, models, prompts, base = null, now = Date.now }) {
+  // cloud 는 클로드 코드 웹으로 보내는 함수들(runner/cloud.js)
+  constructor({ store, blobs, attachments = null, profiles, runner, copying = null, cloud = null, config, models, prompts, base = null, now = Date.now }) {
     super();
     this.setMaxListeners(0);
-    Object.assign(this, { store, blobs, attachments, profiles, runner, copying, config, prompts, base, now });
+    Object.assign(this, { store, blobs, attachments, profiles, runner, copying, cloud, config, prompts, base, now });
     this.models = new Models(models);
     this.code = null; // 도는 코드가 폴더의 것보다 옛것인지 아는 것(api/stale.js). 서버의 본문이 켜기 전에 넣는다
     this.startedAt = now(); // 이보다 먼저 시작한 실행이 사라졌으면 서버도 함께 꺼졌던 것이다
@@ -35,6 +37,7 @@ export class Hub extends EventEmitter {
     resumeSweeps(this);
     resumeTidies(this);
     resumeCopies(this);
+    resumeClouds(this);
     this.tick();
     this.#timer = setInterval(() => this.tick(), this.config.tickMs);
   }
@@ -60,6 +63,7 @@ export class Hub extends EventEmitter {
         this.store.tx(() => { freeSeats(this); passNotes(this); sweepLandings(this); sweepLimits(this); schedule(this); retryTidies(this); });
         if (this.now() - this.#lastSweep >= this.config.sweepMs) { this.#lastSweep = this.now(); this.store.tx(() => sweepStalls(this)); }
       } while (this.#again);
+      sweepClouds(this);
     } finally { this.#ticking = false; }
   }
 

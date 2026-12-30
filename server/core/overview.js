@@ -5,6 +5,7 @@ import { statusView } from './view.js';
 import { waitReason } from './schedule.js';
 import { lastReport } from './evidence.js';
 import { STAYED, leftOf } from './issues.js';
+import { CLOUD_LABEL, cloudOf } from './cloud.js';
 
 const MAX_ISSUES = 30;    // 자세히 적는 문제
 const MAX_NUMBERS = 60;   // 넘친 문제 가운데 번호와 상태만이라도 적는 것
@@ -38,7 +39,7 @@ function rowOf(hub, issue) {
   // 살아 있는 배정과, 멈췄지만 프로세스가 아직 끝나지 않은 배정. 헛도는 것, 도는 것, 기다리는 것 순서다
   const live = state.all.filter((item) => isActive(item) || isLive(hub, item.id)).map((item) => ({ item, now: statusView(hub, item) }));
   const order = ({ item, now }) => (now.stall ? 0 : item.status === 'running' ? 1 : 2);
-  return { issue, ...state, live: live.sort((a, b) => order(a) - order(b) || a.item.id - b.item.id), report: lastReport(hub, state.root.id), word: lastWord(hub, issue.id) };
+  return { issue, ...state, live: live.sort((a, b) => order(a) - order(b) || a.item.id - b.item.id), report: lastReport(hub, state.root.id), cloud: cloudOf(hub, issue.id), word: lastWord(hub, issue.id) };
 }
 
 // 화면 왼쪽 목록과 같은 차례: 최근에 바뀐 것부터, 보류한 것은 맨 뒤
@@ -48,7 +49,8 @@ function openRows(hub, projectId) {
 }
 
 // 완료대기가 아닌 까닭. 화면의 까닭(why)을 앞에 두고, 화면에는 없는 '돌고 있는 것' 을 덧붙인다
-function whyNot({ issue, mark, todos, why, root, live }) {
+function whyNot({ issue, mark, todos, why, root, live, cloud }) {
+  if (cloud) return why;
   if (issue.status !== 'open' || mark === 'review') return null;
   const isStop = mark === 'stop'; // 중단한 문제의 까닭에는 남은 할 일이 들어 있지 않다
   const left = why && !isStop ? '' : [...new Set(todos.filter((item) => item.kind !== 'done').map((item) => item.label))].join(' · ');
@@ -63,10 +65,11 @@ function reopened({ issue, root, report, word }) {
   return word?.created_at > report.created_at ? '보고한 뒤 사용자의 말로 다시 열림' : '보고한 뒤 다시 움직임';
 }
 
-const headLine = (hub, row, me) => join([`#${row.issue.id} ${cut(row.issue.title, 60)}${row.issue.id === me ? ' (이 문제)' : ''}`, row.progress, row.issue.held_at && '보류']);
+const headLine = (hub, row, me) => join([`#${row.issue.id} ${cut(row.issue.title, 60)}${row.issue.id === me ? ' (이 문제)' : ''}`, row.progress, row.cloud && '클로드 코드 웹에서 도는 일', row.issue.held_at && '보류']);
+const webLine = ({ state, branch, url }) => `  웹의 상태: ${join([CLOUD_LABEL[state], state !== 'failed' && `결과 브랜치 ${branch}`, url])}. 이 PC 에는 배정이 없고, 멈추거나 고치는 것은 사용자가 웹에서 직접 한다`;
 const factLines = (hub, row) => {
   const why = forOwner(whyNot(row));
-  return [why && `  걸린 까닭: ${cut(why, 220)}`,
+  return [row.cloud && webLine(row.cloud), why &&`  걸린 까닭: ${cut(why, 220)}`,
     `  ${join([`마지막 결과 보고 ${row.report ? when(hub, row.report.created_at) : '없음'}`, row.word && `마지막 사용자 말 ${when(hub, row.word.created_at)}`, reopened(row)])}`].filter(Boolean);
 };
 
@@ -86,7 +89,8 @@ function countText(rows) {
   const review = rows.filter((row) => row.mark === 'review');
   const others = Map.groupBy(rows.filter((row) => row.mark !== 'review'), (row) => row.progress);
   const held = rows.filter((row) => row.issue.held_at).length;
-  return join([`완료대기 ${review.length}`, ...[...others].sort((a, b) => b[1].length - a[1].length).map(([progress, items]) => `${progress} ${items.length}`), held && `이 가운데 보류 ${held}`]);
+  const web = rows.filter((row) => row.cloud).length;
+  return join([`완료대기 ${review.length}`, ...[...others].sort((a, b) => b[1].length - a[1].length).map(([progress, items]) => `${progress} ${items.length}`), held && `이 가운데 보류 ${held}`, web && `이 가운데 클로드 코드 웹 ${web}`]);
 }
 function sessionText(rows) {
   const live = rows.flatMap((row) => row.live);

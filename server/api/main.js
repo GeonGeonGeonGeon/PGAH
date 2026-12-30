@@ -22,6 +22,10 @@ import { System, systemRoutes } from './system.js';
 import { keepUnseen } from './unseen.js';
 import { Updater, settled, unfinished } from './updater.js';
 
+// 클로드 코드 웹으로 보내는 함수. 이 파일이 없어도 허브는 켜지고 웹으로 보내기만 거절한다
+const CLOUD = new URL('../runner/cloud.js', import.meta.url);
+const cloud = fs.existsSync(CLOUD) ? await import(CLOUD) : null;
+
 const BASE = path.join(import.meta.dirname, '..', '..');
 const dataDir = path.resolve(process.env.HUB_DATA ?? path.join(BASE, 'data'));
 const VERSIONS_MS = 10 * 60_000;
@@ -60,7 +64,7 @@ const prompts = Object.fromEntries(['owner', 'lead', 'worker', 'verifier'].map((
 const models = [...readJson(path.join(BASE, 'config', 'models.json')), ...(process.env.HUB_FAKE ? [{ id: 'fake', provider: 'fake', model: 'fake', label: '시험용', family: 'fake', efforts: [] }] : [])];
 
 const runner = new Runner({ dataDir, config, port });
-const hub = new Hub({ store, blobs: new Blobs(path.join(dataDir, 'snapshots', 'blobs')), attachments: new Attachments(path.join(dataDir, 'attachments')), profiles: new Profiles(path.join(dataDir, 'agents')), runner, copying: new Copying({ dataDir, ...(process.env.HUB_COPIES && { places: [process.env.HUB_COPIES] }) }), config, prompts, models, base: BASE });
+const hub = new Hub({ store, blobs: new Blobs(path.join(dataDir, 'snapshots', 'blobs')), attachments: new Attachments(path.join(dataDir, 'attachments')), profiles: new Profiles(path.join(dataDir, 'agents')), runner, copying: new Copying({ dataDir, ...(process.env.HUB_COPIES && { places: [process.env.HUB_COPIES] }) }), cloud, config, prompts, models, base: BASE });
 const key = uiKey();
 const page = pageServer({ dir: path.join(BASE, 'web', 'dist') });
 const devices = new Devices({ store, address: config.remote, log });

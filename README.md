@@ -4,8 +4,8 @@
 
 ## 필요한 것
 
-- Windows 11, Node 26 이상, git. PC 를 꺼도 일이 계속되게 하려면 [빌린 서버에 설치](#서버에-설치)한다
-- Claude Code 와 Codex CLI 중 하나 이상. 로그인까지 되어 있어야 한다
+- Windows 11, Node 26 이상, git. PC 를 꺼도 일이 계속되게 하려면 [빌린 서버에 설치](#서버에-설치)하거나, 일 하나씩 [클로드 코드 웹](#클로드-코드-웹에서-돌리기)으로 보낸다
+- Claude Code 와 Codex CLI 중 하나 이상. 로그인까지 되어 있어야 한다. Opus 5.6 을 쓰려면 Claude Code 가 2.1.354 이상이어야 한다([올리는 방법](#claude-code-올리기))
 
 ## 설치하고 켜기
 
@@ -22,6 +22,18 @@ git clone https://github.com/GeonGeonGeonGeon/PGAH.git
 1. 역할마다 쓸 모델을 고른다. 나중에 설정에서 바꿀 수 있다.
 2. 프로젝트 폴더를 추가한다. 그 폴더의 훅과 MCP 설정이 함께 켜진다는 안내에 동의해야 한다.
 3. 요청을 쓴다. 맡을 담당이 없으면 오너가 새 담당을 만들어 알리고, 바로 일을 시작한다.
+
+### Claude Code 올리기
+
+모델이 Opus 5.5 로 나오면 Claude Code 가 옛 버전인 것이다. Opus 5.6 은 **2.1.354 이상**에서만 쓸 수 있다. 버전은 `claude --version` 으로 본다. 낮아도 허브는 그대로 쓸 수 있고, `setup.bat` 과 화면의 로그인 목록이 이 PC 에 맞는 명령을 보여 준다.
+
+| 설치한 방식 | 올리는 명령 |
+|---|---|
+| winget (저절로 올라가지 않는다) | `winget upgrade --id Anthropic.ClaudeCode -e` |
+| npm | `npm install -g @anthropic-ai/claude-code@latest` |
+| 공식 설치 파일(`install.ps1`, `install.sh`) | `claude update` |
+
+올린 뒤 화면의 로그인 목록에서 `다시 확인` 을 누르면 모델 이름도 바뀐다. 허브를 재시작하지 않아도 된다. 이 단추는 로그인이 안 됐거나 버전이 낮다고 보일 때 나오고, 누르지 않아도 10분 안에 저절로 바뀐다.
 
 ### 트레이 아이콘
 
@@ -273,6 +285,85 @@ node scripts/pair.js https://이름.tailnet이름.ts.net
 | `Ctrl+Enter` | 쓴 글을 새 문제로 | `Alt+P` | 명령 팔레트(여기서 키를 바꾼다) |
 
 `Alt` 를 누르고 있으면 단추마다 키가 보인다.
+
+## 클로드 코드 웹에서 돌리기
+
+새 요청을 쓸 때 `이 PC` 대신 `클로드 코드 웹` 을 고르면 그 일이 Anthropic 의 클라우드에서 돌아, 보낸 뒤 PC 를 꺼도 계속된다. 결과는 GitHub 의 별도 브랜치에 올라오고, 합치는 것은 직접 한다. 고르지 않으면 지금까지와 똑같다.
+
+> 이 안내는 2026년 12월의 공식 문서([예약 작업](https://code.claude.com/docs/en/routines), [클로드 코드 웹](https://code.claude.com/docs/en/claude-code-on-the-web))로 확인했지만, 진짜 웹으로 처음부터 끝까지 해 본 적은 아직 없다. 웹 쪽은 실험 기능이라 메뉴와 동작이 바뀔 수 있다. 안내와 다르게 되면 그 화면의 글을 허브에 붙여 물어본다. 토큰은 빼고 붙인다.
+
+Claude 유료 요금제(Pro, Max, Ultra, Team, Enterprise)와 GitHub 에 올린 프로젝트가 있어야 한다. 회사 계정이면 관리자가 막아 두었을 수 있다.
+
+### 1. 준비하기
+
+GitHub 연결은 한 번만, 나머지는 프로젝트마다 한 번 한다.
+
+**1) GitHub 연결하기.** <https://claude.ai/code> 에 PC 의 Claude Code 와 **같은 계정**으로 로그인하고, 묻는 대로 GitHub 를 연결한다. 비공개 저장소면 [Claude GitHub App](https://github.com/apps/claude/installations/new) 도 설치하고, 맡길 저장소만 고른다.
+
+**2) 예약 작업 만들기.** PGAH 의 `설정` 에서 프로젝트의 클로드 코드 웹 연결을 열어 둔다. 다른 창에서 <https://claude.ai/code/routines> 를 열고 `New task`(또는 `New`)를 누른다. `Set up manually` 가 보이면 그것을 고른다. 예약 작업(Scheduled tasks)은 전에 Routines 라고 불렀고, 주소에는 옛 이름이 남아 있다.
+
+| 칸 | 넣을 것 |
+|---|---|
+| 이름 | 알아볼 이름. 예: `PGAH 프로젝트이름` |
+| 지시문 | PGAH 설정에 보이는 지시문을 고치지 않고 그대로 붙여 넣는다. 이것이 없으면 웹의 AI 가 PGAH 에서 보낸 요청을 따르지 않는다 |
+| `Trigger` | `API` 하나만. 시간(`Schedule`)은 넣지 않는다 |
+| `Repository` | 이 프로젝트의 저장소 하나만. 안 보이면 `Advanced settings` 의 `General` 에 있다 |
+| `Cloud environment` | `Default` 그대로 |
+| `Connectors` | `Advanced settings` 안에 있다. 메일, 메신저처럼 내 계정에 이어 둔 서비스가 **처음부터 모두 들어 있으니** 이 일에 필요 없는 것은 뺀다. 남겨 두면 AI 가 묻지 않고 쓸 수 있다 |
+
+**3) 토큰과 주소를 PGAH 에 넣기.** `Create` 를 누르면 토큰이 **한 번만** 보인다. 창을 닫기 전에 복사해 PGAH 의 토큰 칸에 넣는다. 주소는 만든 작업의 이름 옆 메뉴에서 `Edit` 를 누르고 `Trigger` 의 `API` 를 열면 나오는 `Fire URL` 이다. 토큰을 놓쳤으면 같은 곳에서 다시 만든다.
+
+### 2. main 지키기
+
+지시문에는 별도 브랜치에만 올리라고 적혀 있지만, **지시만으로는 막히지 않는다.** 웹의 AI 는 내 GitHub 권한으로 올리므로, 확실히 막으려면 GitHub 의 규칙을 켜야 한다.
+
+공개 저장소는 무료로 쓸 수 있다. **비공개 저장소는 GitHub Pro, Team, Enterprise 에서만 되고 무료(Free)에서는 안 된다**([GitHub 문서](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)). 켤 수 없으면 지시문만 믿는 것이니, 결과를 받을 때마다 main 에 모르는 커밋이 없는지 본다.
+
+1. GitHub 의 저장소에서 `Settings → Rulesets → Rulesets` 를 열고 `New ruleset → New branch ruleset` 을 누른다.
+2. 이름을 적고, `Disabled` 로 되어 있는 상태를 `Active` 로 바꾼다.
+3. `Bypass list` 는 **비워 둔다.** 나를 넣으면 내 권한을 쓰는 AI 도 함께 지나간다.
+4. `Target branches` 의 `Add a target` 에서 기본 브랜치(main)를 고른다.
+5. `Require a pull request before merging` 을 켜고 필요한 승인 수는 0 으로 둔다. 내가 연 요청은 내가 승인할 수 없어, 1 이상이면 혼자서는 합치지 못한다. 지우기(`Restrict deletions`)와 강제 push(`Block force pushes`) 막기도 켜 둔다.
+6. `Create` 를 누른다.
+
+- 켜면 **나도** main 에 바로 push 할 수 없다. 내 수정도 브랜치로 올려 GitHub 에서 풀 리퀘스트(합치기 요청, PR)로 합친다.
+- 이 규칙은 main 에 바로 올리는 것을 막는다. AI 가 풀 리퀘스트를 만들어 스스로 합치는 것까지 막으려면 `Restrict updates` 도 켜고, 내가 합칠 때만 규칙을 잠깐 `Disabled` 로 바꾼다.
+
+### 3. 보내고 결과 받기
+
+1. 고친 것을 커밋하고 push 한다. 웹은 GitHub 에 있는 것만 본다. 올리지 않은 수정이 있으면 PGAH 가 무엇인지 알리고 보내지 않는다.
+2. 새 요청에서 `클로드 코드 웹` 을 골라 보낸다. **시작됨이 보인 뒤에** PC 를 끈다.
+3. 대화에 보이는 웹 링크로 진행을 본다. 휴대폰에서도 열린다. PGAH 에서 덧붙인 말도 그 일로 전해진다.
+4. 끝나면 `claude/pgah-번호-글자` 브랜치가 GitHub 에 올라온다. 프로젝트 폴더에서 받아 무엇이 바뀌었는지 본다.
+
+```
+git fetch origin
+git diff origin/main...origin/claude/pgah-번호-글자
+```
+
+마음에 들면 **직접** 합친다. 2번의 규칙을 켰으면 GitHub 에서 그 브랜치로 풀 리퀘스트를 만들어 합치고, PC 에서 `git pull` 로 받는다. 켜지 않았으면 PC 에서 바로 합쳐도 된다. 이 프로젝트에서 도는 일이 없을 때 한다.
+
+```
+git switch main
+git pull
+git merge origin/claude/pgah-번호-글자
+git push
+```
+
+### 이 PC 에서 도는 일과 다른 점
+
+- 담당, 기억, 검증, Codex, PGAH 의 `되돌리기` 를 쓰지 않는다. Claude 하나가 혼자 하므로 결과를 직접 살펴본다.
+- 첨부는 보낼 수 없다. `.env` 처럼 GitHub 에 올리지 않은 파일도 웹에는 없다.
+- 웹은 리눅스다. 윈도우에서만 되는 빌드와 시험은 할 수 없다.
+- 결과가 왔다는 알림은 PGAH 가 켜져 있을 때만 온다. 꺼 두었으면 웹 링크에서 본다.
+- 멈추기는 웹 링크를 열어 거기서 한다. 웹의 AI 가 허락을 기다리며 멈춰 있을 때도 거기서 답한다.
+- Claude 사용량을 이 PC 의 일과 함께 쓴다. 서버 값은 따로 없다.
+
+### 토큰 다루기
+
+토큰은 이 PC 의 `data/` 에만 있고 저장소에 올라가지 않는다. 화면에도 넣었는지만 보인다. PC 를 여러 대 쓰면 PC 마다 따로 넣는다. 새로 만들면 앞의 토큰은 못 쓰게 되므로, 다른 PC 에도 새것을 넣는다.
+
+토큰을 가진 사람은 이 예약 작업에 일을 시킬 수 있다. 대화나 파일에 붙여 넣지 않는다. 새어 나갔으면 예약 작업의 `Edit` 에서 `API` 를 열어 `Regenerate` 를 누르고 새 토큰을 PGAH 에 넣는다. 그만 쓰려면 그 옆의 휴지통(`Delete token`)을 누른다.
 
 ## 업데이트
 

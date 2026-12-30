@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { RuleError } from '../core/states.js';
 import { isWaitingFor, probeNow, saveUsage } from '../core/limits.js';
+import { rolesReady } from '../core/models.js';
 import { readLimits } from '../runner/codex-server.js';
 import { checkLogins } from '../runner/logins.js';
 import { serverCode } from '../../scripts/prepare.js';
@@ -14,12 +15,14 @@ export class System {
   #job = null; #usageAt = 0; logins = null;
   progress = null; // 빌드·재시작하는 동안의 마지막 소식. 도중에 이어진 창에는 인사(hello)로 알려 준다
 
-  constructor({ hub, live, base, close }) {
-    Object.assign(this, { hub, live, base, close });
+  // check 는 시험이 로그인 확인의 답을 지어낼 때만 준다
+  constructor({ hub, live, base, close, check = checkLogins }) {
+    Object.assign(this, { hub, live, base, close, check });
     this.code = serverCode(base); // 켜질 때의 코드. start.bat 이 지금 폴더의 코드와 견준다
     setInterval(() => {
       if (live.watched) this.refreshUsage();
-      if (isWaitingFor(hub, 'login')) this.refreshLogins().catch(() => {}); // 모델을 부르지 않는다. 다음 차례에 다시 본다
+      // 처음 설치 화면(아직 역할을 고르지 않음)을 보는 동안에도 로그인이나 버전이 바뀌는 것을 알아챈다
+      if (isWaitingFor(hub, 'login') || (live.watched && !rolesReady(hub))) this.refreshLogins().catch(() => {}); // 모델을 부르지 않는다. 다음 차례에 다시 본다
     }, 60_000).unref();
   }
 
@@ -28,7 +31,11 @@ export class System {
   // 다시 로그인했거나 사용자가 다시 확인해 달라고 했으면(asked) 로그인을 기다리던 일을 바로 시험한다
   async refreshLogins({ asked = false } = {}) {
     const before = this.logins;
-    this.logins = await checkLogins();
+    this.logins = await this.check();
+    const changed = (provider) => JSON.stringify(before?.[provider]) !== JSON.stringify(this.logins[provider]);
+    // Claude Code 가 올라가면 도는 모델도 바뀐다(2.1.354 부터 opus 가 5.6). 켤 때 받은 답이 남지 않게 다시 묻되, 답을 기다리느라 로그인 확인이 늦어지지 않게 한다.
+    // 켤 때의 첫 확인(before 가 없음)에서는 main.js 가 따로 묻는다
+    if (asked || (before && changed('claude'))) this.hub.refreshVersions().catch(() => {});
     const back = Object.keys(this.logins).filter((provider) => this.logins[provider].ok && (asked || before?.[provider]?.ok === false));
     if (back.length) { this.hub.store.tx(() => { for (const provider of back) probeNow(this.hub, ['login'], provider); }); this.hub.tick(); }
     if (asked || JSON.stringify(before) !== JSON.stringify(this.logins)) this.live.send('change', { issues: [0] });

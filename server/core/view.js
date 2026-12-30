@@ -13,6 +13,7 @@ import { callAgent, pendingMemories } from './memory.js';
 import { pendingTidies } from './tidy.js';
 import { verificationView } from './verify.js';
 import { spentIn } from './spent.js';
+import { CLOUD_LABEL, cloudOf, cloudView } from './cloud.js';
 
 const PAGE = 30;
 const LOG_PAGE = 200;
@@ -55,6 +56,11 @@ const belowIn = (all, id) => all.filter((item) => item.parent_id === id).flatMap
 
 // 배정 하나의 지금 모습. 조직도와 순환선(trains.js)이 함께 써서 둘이 어긋나지 않는다
 export function statusView(hub, assignment) {
+  const cloud = cloudOf(hub, assignment.issue_id);
+  if (cloud) {
+    const { mark } = issueState(hub, hub.store.get('issues', assignment.issue_id));
+    return { status: assignment.status, statusLabel: CLOUD_LABEL[cloud.state], mark, hold: null, line: CLOUD_LABEL[cloud.state], blocker: null, since: null, stall: null, resetsAt: null };
+  }
   const live = liveOf(hub, assignment);
   const wait = waitOf(hub, assignment);
   const reason = waitReason(hub, assignment);
@@ -122,7 +128,7 @@ export function issueView(hub, issueId) {
   const pending = hub.store.all("SELECT * FROM approvals WHERE issue_id = ? AND status = 'pending' ORDER BY id", issueId);
   return {
     issue: { id: issue.id, projectId: issue.project_id, title: issue.title, status: issue.status, mergedInto: issue.merged_into, level: issue.level, models: issue.models, heldAt: issue.held_at, closedAt: issue.closed_at, ...sums.total },
-    mark, progress, why, blocker: blockerView(hub, first), step, skipped, todos, assignments, rootId: root.id, canStop: all.some(isActive),
+    cloud: cloudView(hub, issueId), mark, progress, why, blocker: blockerView(hub, first), step, skipped, todos, assignments, rootId: root.id, canStop: all.some(isActive),
     messages: messagesView(hub, issueId), logs: logCounts(hub, issueId),
     questions: askedToUser(hub, issueId).map(({ id, text, why, options }) => ({ id, text, why, options })),
     memories: root.status === 'reported' || issue.status === 'done' ? pendingMemories(hub, issueId).map((item) => ({ id: item.id, kind: item.kind, text: item.text, where: item.where, by: callAgent(hub.store.get('agents', item.agent_id).name) })) : [],
@@ -184,10 +190,11 @@ const summary = (hub, issue) => {
   const people = new Set(leads.map((item) => item.name)).size;
   const lead = leads.length > 1 ? `${leads[0].name}의 일 ${leads.length}개` : leads[0]?.name;
   const helpers = working.length - leads.length;
+  const cloud = cloudView(hub, issue.id);
   return {
-    id: issue.id, projectId: issue.project_id, title: issue.title, status: issue.status, mark, progress, why, blocker: blockerView(hub, first), heldAt: issue.held_at, updatedAt: issue.updated_at, ...spentIn(hub, issue.id).total,
+    id: issue.id, projectId: issue.project_id, title: issue.title, status: issue.status, cloud, mark, progress, why, blocker: blockerView(hub, first), heldAt: issue.held_at, updatedAt: issue.updated_at, ...spentIn(hub, issue.id).total,
     who: !leads.length ? null : people > 1 ? `담당 ${people}명` : `${lead}${helpers ? ` + 작업자 ${helpers}명` : leads.length > 1 ? '' : ' 혼자'}`,
-    now: live ? { text: live.text, since: live.since } : mark === 'stop' ? { text: '중단함' } : waiting ? { text: ENV_WAIT[waiting.kind].line(waiting.provider) } : null, todos,
+    now: cloud ? { text: CLOUD_LABEL[cloud.state] } : live ? { text: live.text, since: live.since } : mark === 'stop' ? { text: '중단함' } : waiting ? { text: ENV_WAIT[waiting.kind].line(waiting.provider) } : null, todos,
   };
 };
 

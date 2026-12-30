@@ -4,6 +4,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { useActions } from './actions.js';
 import { call } from './api.js';
 import { FileLine, changeKey } from './Changes.jsx';
+import { CloudFiles } from './CloudTask.jsx';
 import { useNarrow, usePanel } from './narrow.js';
 import { Org } from './Org.jsx';
 import { Keyed } from './parts.jsx';
@@ -25,7 +26,7 @@ export function RightPanel({ view, onDetail }) {
         <Tab value="org" label="조직도" />
         <Tab value="files" label="변경 파일" endContent={<Keyed id="changes"><span className="small">{fileCount}</span></Keyed>} />
       </TabList>
-      <div className="scroll">{tab === 'org' ? <Org view={view} onDetail={onDetail} /> : <Files issue={issue} version={changeKey(view)} />}</div>
+      <div className="scroll">{tab === 'org' ? <Org view={view} onDetail={onDetail} /> : view.cloud ? <CloudFiles /> : <Files issue={issue} version={changeKey(view)} />}</div>
     </>
   );
   if (narrow) return <Drawer side="right" label="조직도와 변경 파일">{inside}</Drawer>;

@@ -233,7 +233,8 @@ export function Cards({ view }) {
       {todos.map((todo) => {
         if (todo.kind === 'stall') return <StallCard key={todo.key} issueId={issue.id} todo={todo} />;
         if (todo.kind === 'model') return <ModelCard key={todo.key} issue={issue} todo={todo} role={assignments.find((item) => item.id === todo.assignmentId)?.role} />;
-        return todo.kind === 'failure' && !todo.approvalId ? <FailedCard key={todo.key} issueId={issue.id} todo={todo} /> : null;
+        // 클로드 코드 웹에서 하는 일의 실패는 다시 시도할 배정이 없어 CloudTask 가 보인다
+        return todo.kind === 'failure' && !todo.approvalId && !view.cloud ? <FailedCard key={todo.key} issueId={issue.id} todo={todo} /> : null;
       })}
       {questions.length > 0 && <QuestionCard key={questions.map((item) => item.id).join()} issueId={issue.id} questions={questions} />}
     </>

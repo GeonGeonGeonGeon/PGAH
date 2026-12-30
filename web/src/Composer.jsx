@@ -8,6 +8,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Token } from '@astryxdesign/core/Token';
 import { useActions } from './actions.js';
 import { call } from './api.js';
+import { CloudNote, NO_FILES, cloudPlaceholder, isReady, notReady } from './CloudTask.jsx';
 import { attach, bodyOf, endSend, isEmpty, patchDraft, readDraft, sendIdOf, useDraft, useUploading } from './drafts.js';
 import { fileName, size } from './format.js';
 import { Icon } from './icons.jsx';
@@ -24,18 +25,22 @@ import { problem } from './toasts.js';
 export const NEW = 'new';
 const ADD = 'add';
 const FOCUS = '~focus-input';
+const BLOCKED = '~cloud-blocked'; // 웹으로 보내기 전 확인에서 걸린 것
+const [PC, WEB] = ['pc', 'web'];
+const PLACES = [{ value: PC, label: '돌릴 곳: 이 PC' }, { value: WEB, label: '돌릴 곳: 클로드 코드 웹' }];
 // 새 요청 칸에 초점을 둔다. 누구의 칸인지 적어, 아직 떠 있는 앞 화면의 칸이 가로채지 않게 한다
 export const focusInput = () => writeStored(FOCUS, NEW);
 
-// 가운데 전체에 파일을 끌어다 놓을 수 있게 한다
-export function Main({ of, children }) {
+const take = (of, files, isWeb) => { if (isWeb) problem(NO_FILES); else attach(of, files); };
+// 가운데 전체에 파일을 끌어다 놓을 수 있게 한다. isWeb: 클로드 코드 웹에서 하는 문제
+export function Main({ of, isWeb = false, children }) {
   const [over, setOver] = useState(false);
   const has = (event) => event.dataTransfer.types.includes('Files');
   return (
     <main className={`main${over ? ' dropping' : ''}`}
       onDragOver={(event) => { if (has(event)) { event.preventDefault(); setOver(true); } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(false); }}
-      onDrop={(event) => { if (has(event)) { event.preventDefault(); setOver(false); attach(of, event.dataTransfer.files); } }}>
+      onDrop={(event) => { if (has(event)) { event.preventDefault(); setOver(false); take(of, event.dataTransfer.files, isWeb || readDraft(of).cloud); } }}>
       {children}
     </main>
   );
@@ -53,8 +58,9 @@ function Chips({ of, draft, waiting }) {
   );
 }
 
-// project: 새 요청이 갈 프로젝트. onProject 가 있으면(새 요청) 고를 수 있다. models/onModels: 이미 있는 문제의 모델
-export function Composer({ of, project, onProject = null, placeholder, sendLabel = '보내기', models: saved = null, onModels = null, autoFocus = false }) {
+// project: 새 요청이 갈 프로젝트. onProject 가 있으면(새 요청) 고를 수 있다. models/onModels: 이미 있는 문제의 모델.
+// cloud: 이미 있는 문제를 클로드 코드 웹에서 하고 있으면 그 상태
+export function Composer({ of, project, onProject = null, placeholder, sendLabel = '보내기', models: saved = null, onModels = null, cloud = null, autoFocus = false }) {
   const { state } = useHub();
   const draft = useDraft(of);
   const waiting = useUploading(of);
@@ -65,6 +71,8 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
   const picker = useRef(null);
   const wanted = useStored(FOCUS, null)[0] === of;
   const isNew = of === NEW;
+  const isWeb = isNew ? draft.cloud : Boolean(cloud);
+  const [blocked, setBlocked] = useStored(BLOCKED, null);
   const models = isNew ? draft.models : saved;
   const isChanged = Object.keys(models ?? {}).length > 0; // 모두 기본으로 되돌리면 서버는 빈 것을 준다
   // Popover 는 닫혀 있어도 안을 그린다. 글자를 칠 때마다 모델 목록 네 벌을 다시 그리지 않게 붙들어 둔다
@@ -72,21 +80,36 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
 
   // 손가락으로 쓸 때 저절로 초점을 두면 홈을 열 때마다 화면 키보드가 올라온다
   useEffect(() => { if (wanted || (autoFocus && !isTouch())) { input.current?.focus(); writeStored(FOCUS, null); } }, [wanted, autoFocus]);
-  useActions({ input: () => input.current?.focus(), models: () => setOpen(true) });
+  useActions({ input: () => input.current?.focus(), models: isWeb ? null : () => setOpen(true) });
 
+  // 웹은 GitHub 에 있는 것만 본다. 올리지 않은 수정이 있으면 보내지 않고 무엇인지 보인다
+  const canStart = async () => {
+    setBlocked(null);
+    try {
+      const check = await call(`/projects/${project.id}/cloud/check`);
+      if (check.ok) return readDraft(of).cloud; // 확인하는 사이 다른 화면에 다녀와 '이 PC' 로 바꿨으면 보내지 않는다
+      setBlocked({ ...check, projectId: project.id });
+      if (!input.current) problem('먼저 해결할 것이 있어 웹으로 보내지 않았습니다. 홈의 요청칸에서 확인해 주세요');
+    } catch (error) { problem(`GitHub 와 다른 점을 확인하지 못해 웹으로 보내지 않았습니다. ${error.message}`); }
+    return false;
+  };
   const send = async ({ apart = false } = {}) => {
     const now = readDraft(of);
+    const starts = isNew && now.cloud; // 웹에서 새 일을 시작한다. 문제 화면에서 여는 새 문제는 언제나 이 PC 에서 돈다
     if (busy || isEmpty(now)) return;
     if (waiting.length) { problem('파일을 올리는 중입니다. 끝난 뒤에 보내 주세요'); return; }
     if (!project) { problem('프로젝트를 먼저 골라 주세요'); return; }
+    if (starts && !isReady(project)) { problem(notReady(project)); return; }
+    if (starts && now.files.length) { problem(`${NO_FILES}. 붙인 파일을 빼고 보내 주세요`); return; }
     askPermission();
     setBusy(true);
     const body = bodyOf(now);
     const opens = isNew || apart; // 새 문제를 연다
     const route = opens ? '/issues' : `/issues/${of}/messages`;
-    const sendId = sendIdOf(of, [route, project.id]);
+    const sendId = sendIdOf(of, [route, project.id, ...(starts ? [WEB] : [])]);
+    if (starts && !await canStart()) { setBusy(false); return; }
     const made = await act(async () => {
-      const value = await call(route, { ...body, sendId, ...(opens && { projectId: project.id, models: isNew ? now.models : null }) });
+      const value = await call(route, { ...body, sendId, ...(opens && { projectId: project.id, models: isNew && !starts ? now.models : null }), ...(starts && { cloud: true }) });
       endSend(of, sendId, body);
       return value;
     });
@@ -105,25 +128,29 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
     // 엑셀처럼 글과 그림을 함께 주는 복사는 글로 붙인다
     if (!event.clipboardData.files.length || event.clipboardData.getData('text/plain')) return;
     event.preventDefault();
-    attach(of, event.clipboardData.files);
+    take(of, event.clipboardData.files, isWeb);
   };
 
   return (
     <Keyed id="input" wide>
       <div className="composer">
-        <TextArea ref={input} label={isNew ? '새 요청' : '오너에게 말하기'} isLabelHidden rows={isNew ? 2 : 1} controlClassName="field" placeholder={placeholder}
+        <TextArea ref={input} label={isNew ? '새 요청' : isWeb ? '웹에서 하는 일에 말하기' : '오너에게 말하기'} isLabelHidden rows={isNew ? 2 : 1} controlClassName="field" placeholder={!isWeb ? placeholder : isNew ? '클로드 코드 웹에서 무엇을 할까요?' : cloudPlaceholder(cloud)}
           value={draft.text} onChange={(text) => patchDraft(of, { text })} onKeyDown={onKeyDown} onPaste={onPaste} />
         <Chips of={of} draft={draft} waiting={waiting} />
+        {isNew && isWeb && <CloudNote project={project} hasFiles={draft.files.length > 0} isBusy={busy} blocked={blocked?.projectId === project?.id ? blocked : null} />}
         <div className="bar">
           {onProject && <Selector label="프로젝트" presentation="adaptive" isLabelHidden size="sm" variant="secondary" options={[...state.projects.map(({ id, name }) => ({ value: String(id), label: `프로젝트: ${name}` })), { value: ADD, label: '+ 프로젝트 추가' }]} value={project ? String(project.id) : undefined} placeholder="프로젝트 고르기" onChange={(id) => (id === ADD ? openAdd() : onProject(Number(id)))} />}
-          <Button size="sm" label="첨부" isIconOnly={narrow} icon={<Icon name="clip" size={15} />} onClick={() => picker.current.click()} />
-          <input ref={picker} type="file" multiple hidden onChange={(event) => { attach(of, event.target.files); event.target.value = ''; }} />
-          <Popover label="이번 문제만 모델 바꾸기" placement="above" presentation="adaptive" isModal={false} isOpen={open} onOpenChange={setOpen} content={picks}>
-            <Button size="sm" label={`모델: ${isChanged ? '이번만 바꿈' : '기본'}`} />
-          </Popover>
+          {isNew && <Selector label="돌릴 곳" presentation="adaptive" isLabelHidden size="sm" variant="secondary" isDisabled={busy} options={PLACES} value={isWeb ? WEB : PC} onChange={(place) => { setBlocked(null); patchDraft(of, { cloud: place === WEB }); }} />}
+          {!isWeb && <>
+            <Button size="sm" label="첨부" isIconOnly={narrow} icon={<Icon name="clip" size={15} />} onClick={() => picker.current.click()} />
+            <input ref={picker} type="file" multiple hidden onChange={(event) => { attach(of, event.target.files); event.target.value = ''; }} />
+            <Popover label="이번 문제만 모델 바꾸기" placement="above" presentation="adaptive" isModal={false} isOpen={open} onOpenChange={setOpen} content={picks}>
+              <Button size="sm" label={`모델: ${isChanged ? '이번만 바꿈' : '기본'}`} />
+            </Popover>
+          </>}
           <div className="end">
             {narrow && !isNew && <Button size="sm" variant="ghost" label="새 문제로" isDisabled={isEmpty(draft) || busy || waiting.length > 0} onClick={() => send({ apart: true })} />}
-            <Button size="sm" variant="primary" label={sendLabel} isLoading={busy} isDisabled={isEmpty(draft) || waiting.length > 0} onClick={() => send()} />
+            <Button size="sm" variant="primary" label={!isWeb ? sendLabel : isNew ? '웹으로 보내기' : '보내기'} isLoading={busy} isDisabled={isEmpty(draft) || waiting.length > 0 || (isNew && isWeb && (draft.files.length > 0 || !isReady(project)))} onClick={() => send()} />
           </div>
         </div>
       </div>
