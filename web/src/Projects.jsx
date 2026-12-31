@@ -6,9 +6,10 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { call } from './api.js';
 import { Icon } from './icons.jsx';
+import { closeDrawer, isTouch } from './narrow.js';
 import { currentRoute, go } from './route.js';
 import { act, current, useHub } from './store.js';
-import { useStored, writeStored } from './stored.js';
+import { readStored, useStored, writeStored } from './stored.js';
 import { problem, toast } from './toasts.js';
 
 const CHOSEN = 'new-project';
@@ -16,19 +17,26 @@ const ADDING = '~project-adding';
 const REMOVING = '~project-removing';
 // 새 요청이 갈 프로젝트
 export const useNewProject = () => useStored(CHOSEN, null);
-export const openAdd = () => writeStored(ADDING, true);
+// 프로젝트가 없을 때의 홈(FirstRun)에는 추가하는 칸이 이미 있다. 같은 창을 또 띄우지 않고 그 칸으로 간다
+export function focusAdd() {
+  const input = document.querySelector('.first .form input');
+  if (input) { closeDrawer(); input.focus(); }
+  return Boolean(input);
+}
+export const openAdd = () => { if (!focusAdd()) writeStored(ADDING, true); };
 
 function added({ id, restored }) {
   writeStored(CHOSEN, id);
   const { state } = current();
   const { name } = state.projects.find((project) => project.id === id) ?? { name: '' };
   const agents = state.agents.filter((agent) => agent.projectId === id).length;
-  toast({ title: restored ? '프로젝트를 다시 추가했습니다' : '프로젝트를 추가했습니다', text: restored && agents ? `${name} · 담당 ${agents}명과 기록이 돌아왔습니다` : name, ms: 5000, key: 'project', actions: [{ label: '새 요청', run: () => go('/') }] });
+  const isHome = currentRoute().view === 'home'; // 요청칸이 이미 보인다. 휴대폰에서는 알림이 그 위를 덮으므로 짧게 둔다
+  toast({ title: restored ? '프로젝트를 다시 추가했습니다' : '프로젝트를 추가했습니다', text: restored && agents ? `${name} · 담당 ${agents}명과 기록이 돌아왔습니다` : name, ms: isHome ? 3000 : 5000, key: 'project', actions: isHome ? [] : [{ label: '새 요청', run: () => go('/') }] });
 }
 
-// 도는 일이 없으면 바로 빼고 되돌릴 틈을 준다. 있으면 멈출지 먼저 묻는다
-export const askRemove = (project) => (project.moving ? writeStored(REMOVING, project.id) : remove(project));
-async function remove(project, stop = false) {
+// 잘못 눌러도 빠지지 않게 언제나 먼저 묻는다. 빼는 것은 묻는 창(ProjectDialogs)에서만 한다
+export const askRemove = (project) => writeStored(REMOVING, project.id);
+async function remove(project, stop) {
   const done = await act(async () => {
     const value = await call(`/projects/${project.id}/remove`, { stop });
     const { view, id } = currentRoute();
@@ -68,12 +76,12 @@ export function ProjectDialogs() {
           <Removed onDone={close} />
         </Dialog>
       )}
-      {project && <AlertDialog isOpen onOpenChange={() => setRemoving(null)} width={480} title={`${project.name} 제거`} description={`진행 중인 문제 ${project.moving}개를 멈추고 목록에서 뺍니다. 이미 고친 파일은 그대로 남습니다. 폴더와 기록은 지우지 않으며, 다시 추가한 뒤 말을 보내면 이어서 합니다.`} actionLabel="멈추고 제거" cancelLabel="그만두기" onAction={() => { setRemoving(null); remove(project, true); }} />}
+      {project && <AlertDialog isOpen onOpenChange={() => setRemoving(null)} width={480} title={`${project.name} 제거`} description={project.moving ? `진행 중인 문제 ${project.moving}개를 멈추고 목록에서 뺍니다. 이미 고친 파일은 그대로 남습니다. 폴더와 기록은 지우지 않으며, 다시 추가한 뒤 말을 보내면 이어서 합니다.` : '목록에서만 뺍니다. 진행 중인 일은 없습니다. 폴더와 담당·기억·기록은 지우지 않으며, 다시 추가하면 그대로 돌아옵니다.'} actionLabel={project.moving ? '멈추고 제거' : '제거'} cancelLabel="그만두기" onAction={() => { setRemoving(null); remove(project, project.moving > 0); }} />}
     </>
   );
 }
 
-function FolderPicker({ start, onPick, onClose }) {
+export function FolderPicker({ start, onPick, onClose }) {
   const [view, setView] = useState(null);
   const open = (path) => call(`/folders?path=${encodeURIComponent(path)}`).then(setView, (error) => { problem(error.message); if (path) open(''); });
   useEffect(() => { open(start); }, []);
@@ -93,11 +101,11 @@ function FolderPicker({ start, onPick, onClose }) {
 // 새 프로젝트는 앞의 것 옆에 있을 때가 많아 그 위 폴더부터 연다
 const parentOf = (path) => path?.replace(/([\\/])[\\/]*[^\\/]*$/, '$1') ?? '';
 
-// project 가 있으면 고치기, 없으면 새로 추가
-export function ProjectForm({ project = null, action, onDone, children }) {
+// project 가 있으면 고치기, 없으면 새로 추가. keep: 추가할 때까지 쓰던 것을 남겨 둘 이름
+export function ProjectForm({ project = null, action, keep = null, onDone, children }) {
   const { state } = useHub();
-  const [path, setPath] = useState(project?.path ?? '');
-  const [name, setName] = useState(project?.name ?? '');
+  const [{ path, name }, setValue] = useState(() => (keep && readStored(keep, null)) || { path: project?.path ?? '', name: project?.name ?? '' });
+  const change = (patch) => { const next = { path, name, ...patch }; setValue(next); if (keep) writeStored(keep, next); };
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const guess = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
@@ -108,17 +116,18 @@ export function ProjectForm({ project = null, action, onDone, children }) {
     const value = await act(() => call(project ? `/projects/${project.id}` : '/projects', { name: name.trim() || (project ? guess : ''), ...(moved && { path: path.trim(), consent: true }) }));
     setBusy(false);
     if (!value) return;
+    if (keep) writeStored(keep, null);
     if (!project) added(value);
     onDone?.();
   };
   const onKeyDown = (event) => { if (event.key === 'Enter' && event.target.tagName === 'INPUT' && !event.nativeEvent.isComposing && path.trim() && !busy && !picking) { event.preventDefault(); save(); } };
   return (
     <div className="form" onKeyDown={onKeyDown}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'end' }}><div style={{ flex: 1 }}><TextInput label="프로젝트 폴더" hasAutoFocus placeholder="C:\work\my-project" value={path} onChange={setPath} /></div><Button label="폴더 고르기" onClick={() => setPicking(true)} /></div>
-      <TextInput label="이름" placeholder={guess || '화면에 보일 이름'} value={name} onChange={setName} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'end' }}><div style={{ flex: 1 }}><TextInput label="프로젝트 폴더" hasAutoFocus={!isTouch()} placeholder="C:\work\my-project" value={path} onChange={(text) => change({ path: text })} /></div><Button label="폴더 고르기" onClick={() => setPicking(true)} /></div>
+      <TextInput label="이름" placeholder={guess || '화면에 보일 이름'} value={name} onChange={(text) => change({ name: text })} />
       {moved && <p className="quiet" style={{ margin: 0 }}>이 폴더에 있는 자동 실행 설정(훅)과 연결 도구(MCP)도 함께 켜집니다. 믿을 수 있는 폴더만 추가하세요.</p>}
       <div className="acts" style={{ marginTop: 0 }}><span className="end" style={{ display: 'flex', gap: 8 }}>{children}<Button variant="primary" label={moved ? `동의하고 ${action}` : action} isDisabled={!path.trim() || busy} onClick={save} /></span></div>
-      {picking && <FolderPicker start={path || parentOf(state.projects.at(-1)?.path ?? state.removed[0]?.path)} onClose={() => setPicking(false)} onPick={(folder) => { setPath(folder); setPicking(false); }} />}
+      {picking && <FolderPicker start={path || parentOf(state.projects.at(-1)?.path ?? state.removed[0]?.path)} onClose={() => setPicking(false)} onPick={(folder) => { change({ path: folder }); setPicking(false); }} />}
     </div>
   );
 }

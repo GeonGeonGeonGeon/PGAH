@@ -67,10 +67,11 @@ test('로그인 전이면 로그인 명령이 먼저고, 버전이 낮을 때만
     for (const version of ['2.1.354', '2.2.0']) assert.deepEqual(await claude(says(version), auth), login, version);
     for (const unknown of [{ ok: false, text: '' }, { ok: false, text: '2.1.1 (Claude Code)' }, { ok: true, text: '알 수 없음' }]) assert.deepEqual(await claude(unknown, auth), login, JSON.stringify(unknown));
   }
-  if (REAL !== 'win32') return;
-  it.put('AppData/Local/Microsoft/WinGet/Links/claude.exe');
-  it.path('AppData/Local/Microsoft/WinGet/Links');
-  assert.deepEqual((await claude(says('2.1.353'), { ok: false, text: '' })).old, { why, fix: WINGET }, '올리는 명령은 설치한 방식을 따른다');
+  await t.test('winget 으로 설치했을 때', { skip: REAL !== 'win32' && 'winget 은 윈도우에만 있다' }, async () => {
+    it.put('AppData/Local/Microsoft/WinGet/Links/claude.exe');
+    it.path('AppData/Local/Microsoft/WinGet/Links');
+    assert.deepEqual((await claude(says('2.1.353'), { ok: false, text: '' })).old, { why, fix: WINGET }, '올리는 명령은 설치한 방식을 따른다');
+  });
 });
 
 test('설치되지 않았으면 설치 명령만 준다', async (t) => {

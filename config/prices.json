@@ -1,0 +1,6 @@
+[
+  { "provider": "codex", "model": "gpt-6.3-astra", "from": "2026-12-11", "input": 8, "cached": 0.4, "output": 40, "source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-30" },
+  { "provider": "codex", "model": "gpt-6.2-sol", "from": "2026-11-17", "input": 2, "cached": 0.1, "output": 10, "source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-30" },
+  { "provider": "codex", "model": "gpt-6.1-terra", "from": "2026-10-26", "input": 1, "cached": 0.05, "output": 5, "source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-30" },
+  { "provider": "codex", "model": "gpt-6-luna", "from": "2026-09-22", "input": 0.1, "cached": 0.01, "output": 0.5, "source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-30" }
+]

@@ -22,7 +22,7 @@ if (!there('node_modules') && !there('web', 'dist', 'index.html') && !fs.existsS
 refuseRoot();
 fs.rmSync(stopped, { force: true });
 const ask = (file, args) => new Promise((resolve) => {
-  execFile(file, args, { cwd: base, windowsHide: true, encoding: 'utf8' }, (error, stdout, stderr) => resolve({ ok: !error, text: (error ? stderr || error.message : stdout).trim() }));
+  execFile(file, args, { cwd: base, windowsHide: true, encoding: 'utf8' }, (error, stdout, stderr) => resolve({ ok: !error, text: (error ? stderr || `${error.message.trim()} (종료 코드 ${error.code ?? error.signal})` : stdout).trim() }));
 });
 async function script(name, ...args) {
   const { ok, text } = await ask(process.execPath, [path.join(base, 'scripts', name), ...args]);

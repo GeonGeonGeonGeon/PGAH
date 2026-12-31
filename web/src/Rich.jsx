@@ -11,15 +11,15 @@ export const Base = createContext({ projectId: null, dir: '' });
 
 const MD = /\.(?:md|markdown)$/i;
 const MD_IN_TEXT = /(?:[A-Za-z]:[\\/])?[^\s"'`()<>[\]{}|*?:,;]+\.(?:md|markdown)(?![A-Za-z0-9_])/gi;
-const isPath = (text) => MD.test(text) && !/[\s*<>|]/.test(text) && !/^https?:/i.test(text);
+export const isPath = (text) => MD.test(text) && !/[\s*<>|]/.test(text) && !/^https?:/i.test(text);
 
 // 링크 안의 글에 든 md 이름은 단추로 바꾸지 않는다. 바꾸면 한 번 눌러 링크와 단추가 함께 눌린다
-const InLink = createContext(false);
-function MdLink({ path, relative = false, children }) {
+export const InLink = createContext(false);
+export function MdLink({ path, relative = false, heading, children }) {
   const { projectId, dir } = useContext(Base);
   if (useContext(InLink)) return children ?? path;
   const target = relative && dir && !/^([A-Za-z]:|[\\/])/.test(path) ? `${dir}/${path}` : path;
-  return <button type="button" className="mdlink" title={`MD 리더로 열기: ${target}`} onClick={() => openServerMd(projectId, target)}>{children ?? path}</button>;
+  return <button type="button" className="mdlink" title={`MD 리더로 열기: ${target}`} onClick={() => openServerMd(projectId, target, heading)}>{children ?? path}</button>;
 }
 
 // 그림은 CSS 변수를 읽지 못해 테마의 어두운 색을 그대로 적는다
@@ -43,8 +43,9 @@ function Diagram({ code }) {
 }
 
 // '%' 가 그냥 글자로 든 주소는 풀 수 없다. 그대로 두지 않으면 화면 전체가 그려지지 않는다
-const decoded = (href) => { try { return decodeURI(href); } catch { return href; } };
-const components = {
+export const decoded = (href) => { try { return decodeURI(href); } catch { return href; } };
+// 답변을 그리는 부품. MD 리더는 여기에 제목 링크와 그림만 제 것으로 바꿔 쓴다(MdReader.jsx)
+export const components = {
   code: ({ code, language }) => (language === 'mermaid' ? <Diagram code={code} /> : <CodeBlock code={code} language={language ?? 'text'} />),
   inlineCode: ({ children }) => (isPath(children) ? <MdLink path={children}><Code>{children}</Code></MdLink> : <Code>{children}</Code>),
   link: ({ href, children }) => {
@@ -53,11 +54,11 @@ const components = {
     if (/^(https?|mailto):/i.test(href)) return <Link type="inherit" href={href} isExternalLink target="_blank" rel="noopener noreferrer" hasUnderline>{inside}</Link>;
     return isPath(path) ? <MdLink path={path} relative>{inside}</MdLink> : <span title={path}>{children}</span>;
   },
-  // 그림 파일은 서버가 내주지 않는다. 자리만 글로 알린다
+  // 답변의 그림은 불러오지 않고 자리만 글로 알린다
   image: ({ src, alt }) => <span className="small">[그림: {alt || src}]</span>,
 };
 const inlinePlugins = [{ pattern: MD_IN_TEXT, render: (match, key) => <MdLink key={key} path={match[0]} /> }];
 
-export const Rich = memo(({ children, level = 3, width = '100%' }) => (
-  <Markdown density="compact" headingLevelStart={level} contentWidth={width} autolink="gfm" components={components} inlinePlugins={inlinePlugins}>{children ?? ''}</Markdown>
+export const Rich = memo(({ children, level = 3, width = '100%', parts = components }) => (
+  <Markdown density="compact" headingLevelStart={level} contentWidth={width} autolink="gfm" components={parts} inlinePlugins={inlinePlugins}>{children ?? ''}</Markdown>
 ));

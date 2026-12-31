@@ -20,12 +20,14 @@ import { skipVerifier, verifierCommands } from './verify.js';
 import { homeOf } from './issues.js';
 import { areaOf, folderOf } from './areas.js';
 
-const ownSession = (hub, assignment, provider) => hub.store.one('SELECT session_id AS id FROM runs WHERE assignment_id = ? AND provider = ? AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1', assignment.id, provider)?.id ?? null;
+// 이 실행(r) 뒤에 같은 배정을 다른 회사의 AI 가 이어 했다. 그 대화는 그 사이의 일을 모르므로, 되돌아와도 잇지 않고 새 대화로 시작한다(prompt.js 의 handoverText)
+const OUTDATED = 'EXISTS (SELECT 1 FROM runs n WHERE n.assignment_id = r.assignment_id AND n.id > r.id AND n.provider <> r.provider AND n.progressed = 1)';
+const ownSession = (hub, assignment, provider) => hub.store.one(`SELECT r.session_id AS id FROM runs r WHERE r.assignment_id = ? AND r.provider = ? AND r.session_id IS NOT NULL AND NOT ${OUTDATED} ORDER BY r.id DESC LIMIT 1`, assignment.id, provider)?.id ?? null;
 
 const CLOSED = "('accepted', 'failed', 'cancelled')";
 // 같은 담당이 이 문제에서 앞서 끝낸 배정의 대화. 다른 배정이 쓰고 있거나, 되돌려 보내면 다시 쓸 대화는 주지 않는다
 const leftSession = (hub, assignment, provider) => hub.store.one(`SELECT r.session_id AS id FROM runs r JOIN assignments a ON a.id = r.assignment_id
-  WHERE a.issue_id = ? AND a.agent_id = ? AND a.id <> ? AND a.status IN ${CLOSED} AND r.provider = ? AND r.session_id IS NOT NULL
+  WHERE a.issue_id = ? AND a.agent_id = ? AND a.id <> ? AND a.status IN ${CLOSED} AND r.provider = ? AND r.session_id IS NOT NULL AND NOT ${OUTDATED}
     AND NOT EXISTS (SELECT 1 FROM assignments b JOIN runs o ON o.assignment_id = b.id WHERE b.issue_id = a.issue_id AND b.id <> ? AND b.status NOT IN ${CLOSED} AND o.session_id = r.session_id)
   ORDER BY r.id DESC LIMIT 1`, assignment.issue_id, assignment.agent_id, assignment.id, provider, assignment.id)?.id ?? null;
 
@@ -39,7 +41,7 @@ function sessionFor(hub, assignment, provider, items) {
 export function sessionHolder(hub, assignment, provider) {
   const session = ownSession(hub, assignment, provider);
   return session && hub.store.one(`SELECT a.id FROM assignments a JOIN runs r ON r.assignment_id = a.id
-    WHERE a.issue_id = ? AND a.id <> ? AND a.status IN (${LOCKING.map((status) => `'${status}'`).join(',')}) AND r.session_id = ? LIMIT 1`, assignment.issue_id, assignment.id, session);
+    WHERE a.issue_id = ? AND a.id <> ? AND a.status IN (${LOCKING.map((status) => `'${status}'`).join(',')}) AND r.session_id = ? AND NOT ${OUTDATED} LIMIT 1`, assignment.issue_id, assignment.id, session);
 }
 
 export function launch(hub, assignment, issue, pick) {
@@ -48,7 +50,7 @@ export function launch(hub, assignment, issue, pick) {
   endWait(hub, assignment, areaOf(hub, assignment));
   const items = pending(hub, assignment.id);
   const session = sessionFor(hub, assignment, pick.provider, items);
-  const prompt = buildPrompt(hub, { assignment, issue, project, items, fresh: !session, session });
+  const prompt = buildPrompt(hub, { assignment, issue, project, items, fresh: !session, session, provider: pick.provider });
   const cwd = folderOf(hub, assignment); // 원본이거나 이 배정의 사본
   const ordered = isNewOrder(hub, assignment, items); // 앞의 실행과 견주므로 새 실행을 적기 전에 본다
   const runId =hub.store.insert('runs', {
@@ -124,6 +126,7 @@ export function onEvents(hub, runId, events, offset) {
     for (const event of events) {
       const run = hub.store.get('runs', runId);
       if (event.kind === 'left') { tellRunning(hub, run, event.commands); continue; }
+      if (event.kind === 'left-unsure') { tellUnsure(hub, run); continue; }
       if (event.kind === 'session') {
         hub.store.update('runs', runId, { session_id: event.id, status: 'running' });
         if (event.model) takeModel(hub, run, event.model);

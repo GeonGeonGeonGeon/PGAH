@@ -44,7 +44,8 @@ if (spec.snapshot) {
   write('before.json', before);
 }
 // swept: 멈추라는 말을 듣고 남은 것까지 끝냈다. 이것이 없으면 runner.js 가 마저 끝낸다
-if (stopAsked()) { if (stopDirs(dir).length > 1) await endAllLeft(stopDirs(dir)); await end({ code: null, stopped: true, swept: true }); }
+// unsure: 남은 것이 없는지 끝내 확인하지 못했다. 사용자에게 알린다
+if (stopAsked()) { const sure = stopDirs(dir).length < 2 || await endAllLeft(stopDirs(dir)); await end({ code: null, stopped: true, swept: true, unsure: !sure }); }
 
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|CODEX|MCP_)/i.test(key))), ...spec.env };
 
@@ -56,13 +57,13 @@ Object.assign(state, { cliPid: child.pid ?? null, cliStartedAt: Date.now() });
 write('state.json', state);
 
 // CLI 와 CLI 가 시켜 둔 명령을 모두 끝낸다. 끝났다고 적으면 다음 배정과 되돌리기가 같은 파일을 만지므로, 남은 것이 없다고 확인될 때까지 적지 않는다.
-// 멈추라고 한 것이면 같은 배정의 앞 턴이 남긴 것까지 끝낸다(stopDirs)
+// 멈추라고 한 것이면 같은 배정의 앞 턴이 남긴 것까지 끝낸다(stopDirs). 확인했으면 true
 async function endAll() {
   const sure = await killTree(child.pid, { dir });
   // 다른 프로그램으로 끝내기가 모두 막혔으면 직접 끝낸다. child.kill 은 끝나는 중일 때 error 를 내어, 켜지 못한 것으로 잘못 적힌다
   if (child.exitCode === null && child.signalCode === null) try { process.kill(child.pid); } catch { /* 이미 끝남 */ }
   const dirs = stopDirs(dir);
-  if (!sure || dirs.length > 1) await endAllLeft(dirs);
+  return sure && dirs.length < 2 ? true : endAllLeft(dirs);
 }
 
 let reason = null;
@@ -77,4 +78,4 @@ child.on('error', (error) => { clearInterval(watch); end({ code: -1, error: `CLI
 // CLI 가 먼저 끝나도 그 아래 명령이 남아 파일을 고칠 수 있다. 모두 끝난 뒤에 끝났다고 적어야 기다리던 배정이 시작한다
 // 리눅스에서 신호로 끝나면 종료 코드가 없다. 셸처럼 128 + 신호 번호로 적는다(causes.js)
 const codeOf = (code, signal) => (process.platform === 'win32' ? code : code ?? 128 + (os.constants.signals[signal] ?? 0));
-child.on('exit', async (code, signal) => { clearInterval(watch); await killed; end({ code: codeOf(code, signal), signal, ...reason }, before); });
+child.on('exit', async (code, signal) => { clearInterval(watch); const sure = await killed; end({ code: codeOf(code, signal), signal, ...reason, unsure: sure === false }, before); });

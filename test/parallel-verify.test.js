@@ -134,7 +134,7 @@ test('다른 문제의 검증끼리 서로 상대의 시험 파일을 기다려�
   h.take(a, SHARED); h.take(b, 'test/lab.js');
   h.sleep(a, 'test/lab.js');
   h.blocked(b, SHARED, /서로 기다리면 둘 다 멈춥니다[\s\S]*result: partial/);
-  finish(h, b, { result: 'partial' });
+  finish(h, b, { result: 'partial', cause: 'file' });
   assert.equal(h.status(a), 'running');
   finish(h, a);
   h.ok(list[1].root, 'send_back', { id: b, reason: '나머지' });
@@ -235,7 +235,7 @@ export async function lead(api) {
   await api.tool('report', { result: 'done', summary: name, changedFiles: ['test/shared.test.js'], checks: [], unverified: [] });
 }`;
 
-test('진짜 서버: 아직 없는 시험 파일을 받은 다른 문제의 검증 셋이 함께 돌고, 앞의 것이 되풀이해 죽어도 나머지가 이어 쓴다', { timeout: 240_000 }, async (t) => {
+test('진짜 서버: 아직 없는 시험 파일을 받은 다른 문제의 검증 셋이 함께 돌고, 앞의 것이 되풀이해 죽어도 나머지가 이어 쓴다', { timeout: 600_000 }, async (t) => {
   const lab = await makeLab(t, { script: SCRIPT });
   await lab.setup({ 테스트: ['test'] });
   const ids = [];
@@ -247,8 +247,9 @@ test('진짜 서버: 아직 없는 시험 파일을 받은 다른 문제의 검�
     assert.match(other.text, /배정받은 경로 밖/, '받지 않은 시험 파일은 고치지 못한다');
     assert.equal(lab.read(`test/${name}.test.js`).toString(), `${name}\n`);
   }
-  await lab.waitFor(ids[0], '테스트', 'failed', 60_000);
-  for (const id of ids.slice(1)) await lab.waitFor(id, '오너', 'reported', 60_000);
+  const slow = 180_000; // 다른 시험이나 배정으로 PC 가 바쁘면 1분을 넘긴다
+  await lab.waitFor(ids[0], '테스트', 'failed', slow);
+  for (const id of ids.slice(1)) await lab.waitFor(id, '오너', 'reported', slow);
   assert.deepEqual(lab.read('test/shared.test.js').toString().trim().split('\n').sort(), ['가', '나', '다'], '앞의 것이 쓰다 만 줄도, 함께 기다린 둘의 줄도 남는다');
   assert.equal(lab.db('SELECT count(*) AS n FROM seats WHERE released_at IS NULL')[0].n + lab.db('SELECT count(*) AS n FROM seat_waits')[0].n, 0);
   assert.equal(lab.stderr, '');

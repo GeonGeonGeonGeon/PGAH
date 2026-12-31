@@ -1,5 +1,5 @@
 // 문제마다 내가 답할 것과 지금 모습(상태 모양, 진행 단계, 기다리는 까닭)을 계산한다. 따로 저장하지 않고 그때그때 DB 에서 뽑는다.
-import { descendantsOf, isActive, labelsOf, rootOf } from './states.js';
+import { isActive, labelsOf, rootOf } from './states.js';
 import { askedToUser } from './questions.js';
 import { lastReport } from './evidence.js';
 import { callAgent, pendingMemories } from './memory.js';
@@ -34,11 +34,11 @@ function todosOf(hub, issue, root, all, waiting) {
   });
   const questions = askedToUser(hub, issue.id);
   if (questions.length) list.push({ key: `questions:${questions[0].id}`, kind: 'question', label: `질문 ${questions.length}개`, text: `${questions[0].text}${questions.length > 1 ? ` 외 ${questions.length - 1}개` : ''}`, at: questions[0].created_at });
-  const names = labelsOf(hub, issue.id);
+  const nameOf = (assignment) => labelsOf(hub, issue.id).get(assignment.id);
   for (const assignment of all) {
-    if (assignment.hold === 'model') list.push({ key: `model:${assignment.id}`, kind: 'model', label: '모델 없음', text: `${names.get(assignment.id)} 에게 쓸 모델을 골라 주세요`, at: assignment.updated_at, assignmentId: assignment.id });
+    if (assignment.hold === 'model') list.push({ key: `model:${assignment.id}`, kind: 'model', label: '모델 없음', text: `${nameOf(assignment)} 에게 쓸 모델을 골라 주세요`, at: assignment.updated_at, assignmentId: assignment.id });
     const run = assignment.status === 'running' && hub.store.one("SELECT id, stall_json FROM runs WHERE assignment_id = ? AND status = 'running' AND stall_json IS NOT NULL ORDER BY id DESC LIMIT 1", assignment.id);
-    if (run && !run.stall.kept) list.push({ key: `stall:${run.id}:${run.stall.kind}`, kind: 'stall', label: '헛도는 것 같음', text: `${names.get(assignment.id)} · ${run.stall.text}`, at: run.stall.at, assignmentId: assignment.id });
+    if (run && !run.stall.kept) list.push({ key: `stall:${run.id}:${run.stall.kind}`, kind: 'stall', label: '헛도는 것 같음', text: `${nameOf(assignment)} · ${run.stall.text}`, at: run.stall.at, assignmentId: assignment.id });
   }
   if (waiting?.kind === 'login') list.push({ key: `login:${issue.id}:${waiting.provider}`, kind: 'login', label: WAIT.login.progress, text: WAIT.login.line(waiting.provider), at: waiting.at });
   if (root.status === 'failed') list.push({ key: `failed:${root.id}:${root.ended_at}`, kind: 'failure', label: '실패', text: root.reason, at: root.ended_at, assignmentId: root.id });
@@ -75,14 +75,12 @@ function isChecker({ name, area, paths }) {
 // 배정이 작업인지 검증인지. 작업자는 일을 나눠 준 담당을 따른다
 function stagesOf(hub, all) {
   const byId = new Map(all.map((item) => [item.id, item]));
-  const agents = new Map();
+  const checkers = new Set(hub.store.all('SELECT * FROM agents WHERE id IN (SELECT agent_id FROM assignments WHERE issue_id = ?)', all[0].issue_id).filter(isChecker).map((agent) => agent.id));
   const stage = (item) => {
     if (item.role === 'verifier') return CHECK;
     const above = item.role === 'worker' && byId.get(item.parent_id);
     if (above && above.role !== 'owner') return stage(above);
-    if (!item.agent_id) return WORK;
-    if (!agents.has(item.agent_id)) { const agent = hub.store.get('agents', item.agent_id); agents.set(item.agent_id, agent && isChecker(agent) ? CHECK : WORK); }
-    return agents.get(item.agent_id);
+    return checkers.has(item.agent_id) ? CHECK : WORK;
   };
   return new Map(all.slice(1).map((item) => [item.id, stage(item)]));
 }
@@ -170,14 +168,24 @@ function cloudState(issue, root, row) {
   // 화면은 열쇠가 done: 으로 시작하는 것을 눌러 들어오면 '완료' 단추로 데려간다(web/src/Issue.jsx)
   const todos = isOpen && kind ? [{ key: `${kind}:cloud:${row.id}:${row.branch}:${row.state}`, kind, label, text: firstLine(text(row)), at: row.arrived_at ?? issue.updated_at, issueId: issue.id, issue: issue.title }] : [];
   const progress = progressOf(mark, step);
-  return { root, all: [root], waiting: null, todos, mark, progress, why: progress === '응답대기' ? label : null, first: null, step, skipped: [CHECK] };
+  return { root, all: [root], cloud: row, waiting: null, todos, mark, progress, why: progress === '응답대기' ? label : null, first: null, step, skipped: [CHECK] };
 }
 
+// 오너와 그 아래 모두. 차례는 states.js 의 descendantsOf 와 같다. 열린 문제마다 부르므로 배정마다 따로 묻지 않고 한 번에 읽는다
+function treeOf(hub, issueId) {
+  const rows = hub.store.all('SELECT * FROM assignments WHERE issue_id = ? ORDER BY id', issueId);
+  const children = Map.groupBy(rows, (item) => item.parent_id);
+  const below = (id) => (children.get(id) ?? []).flatMap((item) => [item, ...below(item.id)]);
+  const root = rows.find((item) => item.parent_id === null && item.role === 'owner');
+  return [root, ...below(root.id)];
+}
+
+// cloud 는 클로드 코드 웹으로 보낸 기록이다. 보낸 문제가 아니면 null
 export function issueState(hub, issue) {
-  const root = rootOf(hub, issue.id);
   const cloud = cloudOf(hub, issue.id);
-  if (cloud) return cloudState(issue, root, cloud);
-  const all = [root, ...descendantsOf(hub, root.id)];
+  if (cloud) return cloudState(issue, rootOf(hub, issue.id), cloud);
+  const all = treeOf(hub, issue.id);
+  const [root] = all;
   const waiting = waitingOf(hub, issue, all);
   const now = issue.status === 'open' ? todosOf(hub, issue, root, all, waiting) : [];
   const later = laterOf(hub, issue);
@@ -191,5 +199,5 @@ export function issueState(hub, issue) {
   const offline = progress === '대기' && running.length > 0; // 대기인데 도는 것이 있으면 모두 인터넷을 기다리는 것이다
   const first = !offline && ['응답대기', '대기'].includes(progress) ? firstWait(hub, all) : null;
   const why = mark === 'stop' ? RESUME : progress === '응답대기' ? askWhy(todos) : offline ? envWhy({ kind: 'network' }) : progress === '대기' ? waitWhy(hub, root, all, waiting, first) : null;
-  return { root, all, waiting, todos, mark, progress, why, first, step, skipped: skippedOf(stages) };
+  return { root, all, cloud, waiting, todos, mark, progress, why, first, step, skipped: skippedOf(stages) };
 }

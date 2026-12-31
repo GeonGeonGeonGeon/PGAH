@@ -273,7 +273,7 @@ export function deletedByNet(segments, index) {
   return /^\.delete$/i.test(first) && ['get-item', 'gi', 'get-childitem', 'gci'].includes(before?.name) ? before.args.filter((arg) => !arg.startsWith('-')) : null;
 }
 
-// ── 외부 배포 ── 여기 없는 'deploy'·'publish'·'upload' 는 commands.js 가 이름으로 본다
+// ── 외부 배포 ── 여기 없는 'deploy'·'publish'·'upload' 는 commands/send.js 가 이름으로 본다
 const ALWAYS = /^(gh-pages|surge|semantic-release|np)$/;
 const DEPLOYS = {
   terraform: /^(apply|destroy|import|taint|untaint|state (rm|mv|push)|workspace delete)( |$)/,

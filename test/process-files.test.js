@@ -33,8 +33,17 @@ export async function lead(api) {
   assert.equal(lab.read('src/a.txt').toString(), '두 번 바뀐 A');
 
   fs.writeFileSync(path.join(lab.project, 'src/copy.txt'), '그 뒤 내가 고침');
-  await assert.rejects(lab.api('/api/undo', { issueId: id }), /또 바뀐 파일이 있습니다: src\/copy\.txt/);
-  const all = await lab.api('/api/undo', { issueId: id, force: true });
+  for (const force of [false, true]) await assert.rejects(lab.api('/api/undo', { issueId: id, force }), /src\/copy\.txt 는 이 작업이 고친 곳을 .*이것만 되돌릴 수 없습니다.*아무 파일도 바꾸지 않았습니다/);
+  assert.equal(lab.read('src/a.txt').toString(), '두 번 바뀐 A', '하나라도 겹치면 모두 그대로다');
+  const { items } = await lab.api('/api/undo/preview', { issueId: id });
+  const stuck = items.find((item) => item.path === 'src/copy.txt');
+  assert.deepEqual([stuck.state, stuck.by, stuck.choices, stuck.out], ['stuck', [{ assignmentId: null, issueId: null, name: null, goal: null }], ['whole', 'skip'], null]);
+  assert.deepEqual(items.find((item) => item.path === 'src/a.txt').out, { added: 2, removed: 1 });
+  assert.deepEqual(await lab.api('/api/undo/preview/diff', { issueId: id, path: 'src/copy.txt', side: 'whole' }), { before: '그 뒤 내가 고침', after: files['src/copy.txt'] });
+  assert.deepEqual(await lab.api('/api/undo/preview/diff', { issueId: id, path: 'src/새 파일.txt', side: 'out' }), { before: '새로', after: null });
+  await assert.rejects(lab.api('/api/undo/preview/diff', { issueId: id, path: 'src/keep.txt', side: 'out' }), /든 파일이 아닙니다/);
+  await assert.rejects(lab.api('/api/undo', { issueId: id, whole: { 'src/copy.txt': '다른 내용' } }), /본 뒤에 또 바뀐 파일/);
+  const all = await lab.api('/api/undo', { issueId: id, whole: { 'src/copy.txt': stuck.now } });
   for (const [name, text] of Object.entries(files)) assert.equal(lab.read(name)?.toString(), text, name);
   assert.equal(lab.read('src/새 파일.txt'), null);
   assert.equal(lab.read('밖.txt'), null);

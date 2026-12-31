@@ -94,7 +94,7 @@ test('명령이 여러 개면 하나라도 일하는 동안 뜨지 않고, 결�
   first();
   const quiet = w.now();
   work = () => ({ activeAt: quiet, outputAt: quiet });
-  assert.equal(w.until(30), 15, '남은 명령은 앞의 것이 끝난 때부터 15분을 센다');
+  assert.equal(w.until(30), 10, '남은 명령은 앞의 것이 끝난 때부터 10분을 센다');
   assert.match(w.run().stall.text, /출력도 CPU 사용도 없음: npm run build/);
 });
 
@@ -103,7 +103,7 @@ test("'그대로 두기' 를 누른 멈춤은 이어지는 동안 다시 알리�
   const at = w.now();
   w.h.runner.activity = () => ({ activeAt: at, outputAt: at });
   const finish = w.begin('Bash', { command: 'npm test' });
-  assert.equal(w.until(20), 15);
+  assert.equal(w.until(20), 10);
   keepStall(w.h.hub, w.root);
   w.h.advance(20 * MIN);
   assert.equal(w.run().stall.kept, true);
@@ -401,7 +401,7 @@ test('허브가 꺼졌거나 PC 가 잠든 시간은 그 명령이 걸린 시간
   old.begin('Bash', { command: 'npm test' });
   const from = old.now();
   old.h.runner.activity = () => ({ activeAt: from, outputAt: from });
-  assert.equal(old.until(60), 15);
+  assert.equal(old.until(60), 10);
 });
 
 test('위험 명령을 늦게 허락해도 허락 전 시간은 조용한 시간으로 세지 않는다', () => {
@@ -444,7 +444,7 @@ test("허브를 다시 켜도 '그대로 두기' 를 누른 멈춤은 다시 알
   const next = w.now();
   work = { activeAt: next, outputAt: next };
   w.begin('Bash', { command: 'npm run build' });
-  assert.equal(w.until(30), 15);
+  assert.equal(w.until(30), 10);
   assert.equal(w.run().stall.kept, false);
 });
 

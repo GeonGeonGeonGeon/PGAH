@@ -1,12 +1,15 @@
 // 문제 화면: 제목 줄, 진행 점, 오너와의 대화, 입력칸, 오른쪽 패널(조직도·변경 파일).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useActions } from './actions.js';
 import { call } from './api.js';
 import { Cards } from './Cards.jsx';
 import { CloudState, CloudTask } from './CloudTask.jsx';
 import { Composer, Main } from './Composer.jsx';
+import { asking, useFollow } from './follow.js';
 import { STEPS } from './format.js';
+import { Guard } from './Guard.jsx';
 import { MemoryCards } from './MemoryCards.jsx';
 import { Messages } from './Messages.jsx';
 import { useNarrow, usePanel } from './narrow.js';
@@ -51,26 +54,18 @@ const Finish = ({ onComplete }) => (
 );
 
 const AGAIN_MS = 600; // '완료' 를 두 번 누른 것이 그 자리에 새로 뜬 '완료 취소' 에 닿아도 되돌리지 않는다
-const NEAR = 80;
-// 열면 마지막 답변의 첫머리가 보이게 하고, 맨 아래를 보고 있을 때만 새 말을 따라간다
-function useFollow(id, ready, last) {
-  const chat = useRef(null);
-  const near = useRef(true);
-  const toLatest = () => {
-    const box = chat.current;
-    if (!box) return;
-    const answer = [...box.querySelectorAll('[data-answer]')].at(-1);
-    const bottom = box.scrollHeight - box.clientHeight;
-    box.scrollTop = answer ? Math.min(bottom, answer.offsetTop - box.offsetTop - 12) : bottom;
-  };
-  useLayoutEffect(() => { if (ready) { toLatest(); near.current = true; } }, [id, ready]);
-  useLayoutEffect(() => { if (near.current) toLatest(); }, [last]);
-  const onScroll = () => {
-    const box = chat.current;
-    const answer = [...box.querySelectorAll('[data-answer]')].at(-1);
-    near.current = box.scrollHeight - box.clientHeight - box.scrollTop < NEAR || (answer && box.scrollTop >= answer.offsetTop - box.offsetTop - NEAR);
-  };
-  return [chat, onScroll];
+
+// 아직 보지 못한 답할 카드로 가는 단추. 대화와 입력칸 사이에 제 자리를 차지해 아무것도 가리지 않는다. 화면 읽기 프로그램이 듣도록 틀은 늘 둔다.
+// 마우스로 누를 때는 초점을 갖지 않는다. 두 번 누르면 카드에 간 초점을 다시 가져왔다가 단추와 함께 사라진다
+function Below({ todos, follow: { waiting, told, toCard } }) {
+  const pick = (keys) => asking(todos).filter((todo) => keys.includes(todo.key));
+  const [left, seen] = [pick(waiting.keys), pick(told)];
+  return (
+    <div className="below" role="status">
+      {left.length > 0 && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={toCard}><span aria-hidden="true">{waiting.isAbove ? '↑' : '↓'} </span>{waiting.isAbove ? '위' : '아래'}에 답할 것이 {left.length > 1 ? `${left.length}개 있습니다` : '있습니다'}{left.length === 1 && <span className="what"> · {left[0].label}</span>}</button>}
+      {seen.length > 0 && <VisuallyHidden>새로 답할 것: {seen.map((todo) => todo.label).join(', ')}</VisuallyHidden>}
+    </div>
+  );
 }
 
 export function Issue({ id }) {
@@ -79,11 +74,12 @@ export function Issue({ id }) {
   const [want] = useStored(WANT, null);
   const [detail, setDetail] = useState(null);
   const narrow = useNarrow();
-  const [, hideRight] = usePanel('right');
+  const [rightHidden, hideRight] = usePanel('right');
+  const [opened, setOpened] = useState(1); // 대화를 연 횟수. 고장 나서 다시 열어도 처음 열 때처럼 마지막 답변으로 간다
   const issue = view?.issue;
   const base = useMemo(() => ({ projectId: issue?.projectId ?? null, dir: '' }), [issue?.projectId]);
   const last = `${view?.messages?.at(-1)?.id} ${view?.cloud?.state}`; // 웹에서 하는 일은 새 말이 없어도 상태 카드가 바뀐다
-  const [chat, onScroll] = useFollow(id, Boolean(issue), last);
+  const follow = useFollow(id, view, last, opened);
 
   // 같은 문제로 판단돼 합쳐졌으면 기존 문제로 옮겨 준다
   useEffect(() => {
@@ -129,12 +125,13 @@ export function Issue({ id }) {
           {view.canStop && <Button size="sm" label="중단" tooltip="담당과 작업자를 모두 멈춥니다" onClick={stop} />}
           {open ? <Keyed id="complete"><Button data-complete size="sm" variant={isReview ? 'primary' : 'secondary'} label="완료" onClick={complete} /></Keyed> : <Button size="sm" label="완료 취소" onClick={reopen} />}
         </Top>
-        <Steps view={view} />
-        <div className="chat" ref={chat} onScroll={onScroll} tabIndex={-1} data-scroll><Messages view={view} onDetail={setDetail} />{view.cloud && <CloudTask view={view} />}{isReview && <Finish onComplete={complete} />}{open && <Cards view={view} />}<MemoryCards view={view} /></div>
-        <Composer key={id} of={id} project={project} placeholder={placeholder} cloud={view.cloud} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} />
+        <Guard name="진행 표시" at="strip"><Steps view={view} /></Guard>
+        <div className="chat" {...follow.box} tabIndex={-1} data-scroll><Guard name="대화" onOpen={() => setOpened(opened + 1)}><Messages view={view} onDetail={setDetail} /></Guard>{view.cloud && <Guard name="웹에서 하는 일"><CloudTask view={view} /></Guard>}{isReview && <Finish onComplete={complete} />}{open && <Guard name="답할 카드"><Cards view={view} /></Guard>}<Guard name="기억 카드"><MemoryCards view={view} /></Guard></div>
+        <Below todos={view.todos} follow={follow} />
+        <Guard name="입력칸" at="strip"><Composer key={id} of={id} project={project} placeholder={placeholder} cloud={view.cloud} models={issue.models} onModels={(models) => act(() => call(`/issues/${id}/models`, { models }))} /></Guard>
       </Main>
-      <RightPanel view={view} onDetail={setDetail} />
-      {detail && <AssignmentDialog id={detail} version={view.assignments.find((item) => item.id === detail)} onClose={() => setDetail(null)} />}
+      <Guard name="오른쪽 패널" at={narrow ? 'float' : 'right-off'} of={rightHidden} isHidden={narrow && rightHidden} onClose={narrow ? () => hideRight(true) : null}><RightPanel view={view} onDetail={setDetail} /></Guard>
+      {detail && <Guard name="배정 창" at="float" of={detail} onClose={() => setDetail(null)}><AssignmentDialog id={detail} version={view.assignments.find((item) => item.id === detail)} onClose={() => setDetail(null)} /></Guard>}
     </Base.Provider>
   );
 }

@@ -19,7 +19,7 @@ test('빈 폴더에 설치하고, 새 버전으로 저절로 바뀌고, 깨진 �
   const it = await makeInstall(t, { script: SCRIPT });
   it.publish('0.1.0', '처음');
   it.clone();
-  assert.match((await it.bat('start.bat')).text, /setup\.bat 을 먼저 실행/);
+  assert.match((await it.bat('start.bat')).text, process.platform === 'win32' ? /setup\.bat 을 먼저 실행/ : /scripts\/linux\/setup\.sh 을 먼저 실행/);
   const setup = await it.bat('setup.bat');
   assert.match(setup.text, /✓ Node\.js[\s\S]*✓ git[\s\S]*Claude[\s\S]*Codex\(선택\)[\s\S]*✓ 베이스 저장소[\s\S]*설치했습니다/);
   assert.ok(fs.existsSync(it.data));

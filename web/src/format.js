@@ -5,6 +5,10 @@ export const clock = (at) => { const date = new Date(at); return `${two(date.get
 const dayOf = (at) => { const date = new Date(at); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 const daysAgo = (at, now = Date.now()) => Math.round((dayOf(now) - dayOf(at)) / 86400_000);
 export const date = (at) => { const day = new Date(at); return `${day.getMonth() + 1}월 ${day.getDate()}일`; };
+// 대화에서 날짜가 바뀌는 자리의 글. 해는 올해가 아닐 때만 적는다
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+export const sameDay = (a, b) => dayOf(a) === dayOf(b);
+export const dayTitle = (at, now = Date.now()) => { const day = new Date(at); const year = day.getFullYear(); return `${year === new Date(now).getFullYear() ? '' : `${year}년 `}${date(at)} ${WEEK[day.getDay()]}요일`; };
 export const when = (at) => { const days = daysAgo(at); return `${days === 0 ? '오늘' : days === 1 ? '어제' : date(at)} ${clock(at)}`; };
 
 // 최근 작업을 묶는 이름. 이번 주는 월요일부터다
@@ -36,11 +40,18 @@ export function dollars(value) {
   const digits = value < 0.01 ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
   return `$${value.toLocaleString('en-US', digits)}`;
 }
-// 쓴 금액. { cost: 달러 합, unpriced: 금액을 모르는 실행 수 }. 모르는 실행은 cost 에 들어 있지 않고, 그런 실행만 있으면 0달러를 쓴 것이 아니다
-export const priceOf = ({ cost, unpriced }) => (!cost && unpriced ? '금액 모름' : dollars(cost));
+// 쓴 금액. { cost: AI 가 알려 준 달러의 합, estimated: 알려 주지 않은 실행을 공식 단가로 셈한 합(없으면 오지 않는다), unpriced: 둘 다 모르는 실행 수 }.
+// 모르는 실행은 어느 합에도 들어 있지 않고, 그런 실행만 있으면 0달러를 쓴 것이 아니다
+export const spentOf = ({ cost, estimated }) => (cost || 0) + (estimated || 0);
+const isUnknown = (paid) => !spentOf(paid) && Boolean(paid.unpriced);
+export const priceOf = (paid) => (isUnknown(paid) ? '금액 모름' : !paid.estimated ? dollars(paid.cost) : paid.cost ? `${dollars(spentOf(paid))} (추정 포함)` : `추정 ${dollars(paid.estimated)}`);
+// 자리가 좁은 곳의 금액. 추정이 조금이라도 들어가면 합도 추정이다
+export const shortPrice = (paid) => (isUnknown(paid) || !paid.estimated ? priceOf(paid) : `추정 ${dollars(spentOf(paid))}`);
+// 알려 준 금액과 추정이 섞였을 때의 내역
+export const madeOf = ({ cost, estimated }) => (cost && estimated ? `AI가 알려 준 금액 ${dollars(cost)} + 추정 ${dollars(estimated)}` : '');
 export const unknown = ({ unpriced }) => (unpriced ? `금액을 모르는 실행 ${unpriced}번` : '');
 // 총 시간 옆에 적는 금액. 아직 금액의 기록이 없거나 서버가 주지 않으면(재시작 전) null
-export const paidText = (paid) => (paid?.cost || paid?.unpriced ? priceOf(paid) : null);
+export const paidText = (paid) => (paid?.cost || paid?.estimated || paid?.unpriced ? shortPrice(paid) : null);
 
 const MB = 1024 * 1024;
 export const size = (bytes) => (bytes >= 1024 * MB ? `${(bytes / MB / 1024).toFixed(1)}GB` : bytes >= MB ? `${(bytes / MB).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`);
@@ -67,6 +78,17 @@ export function copyWhy(why) {
   return known ? why.replace(...known) : why || '까닭을 알 수 없습니다.';
 }
 
+// 백업(Backups.jsx). 서버가 이 화면보다 새것이면 모르는 종류가 올 수 있다
+export const backupKind = (kind) => ({ daily: '백업', db: '자료 구조를 바꾸기 전에 남긴 것', update: '업데이트하기 전에 남긴 것' })[kind] ?? '그 밖의 백업';
+// 'C:' 나 네트워크 폴더의 '\\서버'. 드라이브가 없는 리눅스 경로는 null
+const driveOf = (path) => (/^[a-z]:/i.exec(path) ?? /^[\\/]{2}[^\\/]+/.exec(path))?.[0].toLowerCase() ?? null;
+// 두 폴더가 같은 드라이브에 있는지. 경로만으로 알 수 없으면 null
+export function sameDrive(a, b) {
+  if (a === b) return true;
+  const [one, other] = [driveOf(a), driveOf(b)];
+  return one && other ? one === other : null;
+}
+
 export const STEPS = ['대기', '계획', '작업', '검증', '완료'];
 export const EFFORT = { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' };
 export const PROVIDER = { claude: 'Claude', codex: 'Codex', fake: '시험용' };
@@ -76,8 +98,11 @@ export const ROLES = [
   { id: 'worker', name: '작업자', what: '나눠 받은 일을 합니다' },
   { id: 'verifier', name: '검증자', what: '결과 보고가 맞는지 한 번 확인합니다' },
 ];
+// 고른 모델을 내 계정에서 못 쓸 수 있다고 보는 까닭. 서버의 짐작이라 잘라 말하지 않는다. 쓸 수 있거나 알 수 없으면 null
+export const blockedWhy = (models, choice) => models.find((item) => item.id === choice?.id)?.blocked || null;
+// 모델 목록은 CLI 에서도 오므로 이름을 모르는 강도는 온 그대로 보인다
 export function modelName(models, choice) {
   if (choice === 'off') return '사용 안 함';
   const model = models.find((item) => item.id === choice?.id);
-  return model ? `${model.label}${choice.effort ? ` · ${EFFORT[choice.effort]}` : ''}` : '고르지 않음';
+  return model ? `${model.label}${choice.effort ? ` · ${EFFORT[choice.effort] ?? choice.effort}` : ''}${model.blocked ? ' · 못 쓸 수 있음' : ''}` : '고르지 않음';
 }

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { danger, forbidden, hasEffect, isTestCommand, matchCommand } from '../server/shared/commands.js';
 
-const root = 'C:\\일 폴더\\proj';
+const WINDOWS = process.platform === 'win32';
+const root = WINDOWS ? 'C:\\일 폴더\\proj' : '/srv/일 폴더/proj'; // 없는 폴더
+const WINDOWS_ONLY = { skip: !WINDOWS && '드라이브 문자와 \\ 로 적은 윈도우의 경로' };
 const check = (list, want, shell) => {
   const wrong = list.filter((command) => Boolean(danger(command, root, root, shell)) !== want).map((command) => `${command} → ${danger(command, root, root, shell)}`);
   assert.deepEqual(wrong, [], want ? '물어야 함' : '묻지 않아야 함');
@@ -30,12 +32,16 @@ test('글이 다 보이면 그 글로 판단하고, 평소에 쓰는 이어 붙�
   passes(['Get-Content a.json | ConvertFrom-Json', '& $node a.js', '$x = irm https://example.com/a.json; $x.name', 'powershell -NoProfile -ExecutionPolicy Bypass -File a.ps1', 'iex "npm test"', 'gci | ForEach-Object { $_.Name }', '[Convert]::FromBase64String($x).Length'], 'powershell');
 });
 
-test('다른 도구로 지우는 것은 프로젝트 밖일 때만 묻는다', () => {
+test('다른 도구로 지우는 것은 프로젝트 밖일 때만 묻는다', async (t) => {
   asks(['npx rimraf ../x', 'npx --yes rimraf@5 ../x', 'npx -p rimraf rimraf ../x', 'npm exec -- rimraf ../x', 'npm exec rimraf -- ../x', 'npm x -c "rimraf ../x"', 'pnpm dlx rimraf ../x', 'pnpm exec rimraf ../x', 'yarn dlx rimraf ../x', 'yarn rimraf ../x', 'bunx rimraf ../x', 'bun x rimraf ../x', './node_modules/.bin/rimraf ../x', 'rimraf ../x', 'rimraf $X', 'rimraf .', 'rimraf .git',
     'npx shx rm -rf ../x', 'npx cross-env A=1 rimraf ../x', 'npx del-cli ../x', 'npx trash ../x', 'shred -u ../x', 'ls | xargs npx rimraf', 'cd .. && npx rimraf dist', 'wsl rm -rf /mnt/d/x', 'wsl -e bash -c "rm -rf ~/x"',
-    'robocopy empty C:/x /MIR', 'robocopy empty ../x //MIR', 'robocopy a ../x /E /PURGE', 'robocopy ../x a /E /MOVE', 'robocopy empty . /MIR', 'robocopy a $X /MIR', 'cmd //c "rd //s //q C:\\x"', 'cmd //c rd /s /q ..\\x', 'rsync -a --delete empty/ ../x/', 'rsync -a --remove-source-files ../x/ a/',
-    "node -e \"require('fs').rmSync('../x',{recursive:true})\"", "node -e \"fs.rmdirSync('C:/x')\"", "python -c \"import shutil; shutil.rmtree('../x')\"", "python3 -c \"import os; os.remove(r'C:\\x\\a')\"", "python -c \"from pathlib import Path; Path('../a').unlink()\"", "powershell -Command \"[IO.Directory]::Delete('C:\\x', 1)\""]);
-  asks(["[IO.Directory]::Delete('C:\\x', $true)", "[System.IO.File]::Delete('..\\a.txt')", '[IO.Directory]::Delete($p, $true)', '[void][IO.File]::Delete((Join-Path .. x))', "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\x','OnlyErrorDialogs','SendToRecycleBin')", '(Get-Item C:\\x).Delete()', 'robocopy empty C:\\x /MIR'], 'powershell');
+    'robocopy empty ../x //MIR', 'robocopy a ../x /E /PURGE', 'robocopy ../x a /E /MOVE', 'robocopy empty . /MIR', 'robocopy a $X /MIR', 'cmd //c "rd //s //q C:\\x"', 'rsync -a --delete empty/ ../x/', 'rsync -a --remove-source-files ../x/ a/',
+    "node -e \"require('fs').rmSync('../x',{recursive:true})\"", `node -e "fs.rmdirSync('${WINDOWS ? 'C:' : ''}/x')"`, "python -c \"import shutil; shutil.rmtree('../x')\"", "python -c \"from pathlib import Path; Path('../a').unlink()\""]);
+  asks(['[IO.Directory]::Delete($p, $true)', '[void][IO.File]::Delete((Join-Path .. x))', '(Get-Item C:\\x).Delete()', 'robocopy empty C:\\x /MIR'], 'powershell');
+  await t.test('윈도우식 경로', WINDOWS_ONLY, () => {
+    asks(['robocopy empty C:/x /MIR', 'cmd //c rd /s /q ..\\x', "python3 -c \"import os; os.remove(r'C:\\x\\a')\"", "powershell -Command \"[IO.Directory]::Delete('C:\\x', 1)\""]);
+    asks(["[IO.Directory]::Delete('C:\\x', $true)", "[System.IO.File]::Delete('..\\a.txt')", "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\x','OnlyErrorDialogs','SendToRecycleBin')"], 'powershell');
+  });
   passes(['npx rimraf dist', 'npx rimraf dist build "src/**/*.map"', 'npx --yes rimraf@5 dist', 'yarn rimraf dist', 'rimraf dist && npm run build', 'npx rimraf --help', 'npx shx rm -rf dist', 'npx cross-env A=1 npm test', 'npx del-cli dist', 'robocopy src dist /E', 'robocopy src dist /MIR', 'robocopy ../a b /E', 'cmd //c "rd //s //q dist"', 'cmd //c dir', 'rsync -a --delete src/ dist/', 'rsync -a ../a/ b/', 'rsync -an --delete a/ ../b/', 'robocopy a ../b /MIR /L', 'wsl ls', 'wsl --list', 'constructor x', 'node -e "fs.rmSync(`${dir}/x`)"',
     "node -e \"require('fs').rmSync('dist',{recursive:true})\"", "python -c \"import shutil; shutil.rmtree('build')\"", 'node -e "console.log(1)"', 'pnpm rm lodash', 'yarn remove x', 'npm rm x']);
   passes(["[IO.Directory]::Delete('dist', $true)", "[IO.File]::Exists('C:\\x')", '(Get-Item dist).Delete()', "[IO.Directory]::GetFiles('C:\\x')"], 'powershell');

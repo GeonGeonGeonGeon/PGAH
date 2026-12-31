@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { effective } from './shortcuts.js';
 import { go, issuePath, useRoute } from './route.js';
 import { useHub } from './store.js';
-import { PROVIDER, chargeAt, paidText, span, total, unknown } from './format.js';
+import { PROVIDER, chargeAt, madeOf, paidText, span, total, unknown } from './format.js';
 
 // 상태 모양 ◆ ■ ✓ ○ ‖ □(내가 중단시킴) 와 깃발(완료대기), 도는 중에만 도는 고리. 고리는 가운데가 차 있어 멈춰 두어도 빈 원(대기)과 다르다.
 // 글꼴마다 크기가 달라 글자 대신 그린다
@@ -28,7 +28,13 @@ export const Progress = ({ of: { mark, progress } }) => (progress ? <span classN
 export const No = ({ id }) => <><span className="no">#{id}</span> </>;
 
 const LEVELS = { 판단: [1, '코드를 읽고 판단만 함'], 검사됨: [2, '테스트를 실제로 돌림'], 실행됨: [3, '앱을 켜서 확인함'], '사용자 확인': [4, '내가 직접 눌러 봄'] };
-export const Level = ({ is }) => (is ? <span className={`level l${LEVELS[is][0]}`} title={LEVELS[is][1]}>{is}</span> : null);
+// 서버가 이 화면보다 새것이면 모르는 등급이 올 수 있다. 그때는 이름만 보인다
+export function Level({ is }) {
+  const [rank, meaning] = Object.hasOwn(LEVELS, is) ? LEVELS[is] : [1];
+  return is ? <span className={`level l${rank}`} title={meaning}>{is}</span> : null;
+}
+// 등급의 뜻. 휴대폰에서는 title 을 볼 수 없어 등급을 늘어놓는 곳에 글로 함께 둔다
+export const LevelGuide = () => <dl className="levels" aria-label="등급의 뜻">{Object.entries(LEVELS).map(([name, [, meaning]]) => <div key={name}><dt><Level is={name} /></dt><dd>{meaning}</dd></div>)}</dl>;
 
 // 기다리게 만든 작업(blocker). 다른 문제의 것이면 눌러서 그 문제로 가고, 이 문제의 것이면 갈 곳이 없어 글로만 보인다
 export const ANSWER = '답하면 풀립니다';
@@ -58,7 +64,7 @@ export function Fold({ title, children }) {
   return <div><button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {title}</button>{open && children}</div>;
 }
 
-function useNow(ms = 30_000) {
+export function useNow(ms = 30_000) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { if (!ms) return undefined; const timer = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(timer); }, [ms]);
   return now;
@@ -82,11 +88,11 @@ export function Total({ spent }) {
 // 쓴 금액. 총 시간과 같은 범위의 합이고, AI 가 한 번의 일을 마칠 때마다 더해진다
 export function Paid({ paid }) {
   const text = paidText(paid);
-  return text && <span className="paid" title={['쓴 금액입니다. AI가 한 번의 일을 마칠 때마다 더해집니다', unknown(paid) && `${unknown(paid)}은 더하지 않았습니다`].filter(Boolean).join('\n')}>{text}</span>;
+  return text && <span className="paid" title={['쓴 금액입니다. AI가 한 번의 일을 마칠 때마다 더해집니다', paid.estimated && '금액을 알려 주지 않는 AI의 몫은 공식 단가로 계산한 추정입니다', madeOf(paid), unknown(paid) && `${unknown(paid)}은 더하지 않았습니다`].filter(Boolean).join('\n')}>{text}</span>;
 }
 export const Worked = ({ of: { spent, paid } }) => <span className="worked"><Total spent={spent} /><Paid paid={paid} /></span>;
 
-const WINDOWS = [['five_hour', '5시간'], ['seven_day', '주간']];
+export const WINDOWS = [['five_hour', '5시간'], ['seven_day', '주간']];
 export function Usage() {
   const { state } = useHub();
   const now = useNow();
@@ -114,4 +120,20 @@ export function Usage() {
 
 export const Top = ({ mark = null, no = null, title, children }) => <header className="top">{mark && <Mark is={mark} />}<h1 title={title}>{no && <No id={no} />}{title}</h1>{children}</header>;
 
-export async function copy(text) { await navigator.clipboard.writeText(text); }
+// 휴대폰이 http 주소로 열면 navigator.clipboard 가 없다. 그때는 안 보이는 칸의 글을 골라 브라우저의 복사 명령으로 복사한다
+function copyBySelecting(text) {
+  const was = document.activeElement;
+  const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  (was?.closest('dialog') ?? document.body).append(area); // 창이 열려 있으면 그 밖의 칸은 고를 수 없다
+  try {
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } finally { area.remove(); was?.focus({ preventScroll: true }); }
+}
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    if (!copyBySelecting(text)) throw new Error('브라우저가 복사를 막았습니다. 글을 직접 골라 복사해 주세요');
+  }
+}

@@ -12,7 +12,7 @@ import { freePort } from './port.js';
 
 const REAL = process.platform;
 Object.defineProperty(process, 'platform', { value: 'linux' });
-const { danger, forbidden, isTestCommand, matchCommand, shellWrite } = await import('../server/shared/commands.js');
+const { danger, forbidden, isTestCommand, matchCommand, risks, shellWrite } = await import('../server/shared/commands.js');
 const { runsPairing } = await import('../server/shared/pairing.js');
 const { endTree, parseStat, processTable } = await import('../server/runner/proc.js');
 // 다른 시험 도구가 먼저 윈도우용으로 불러왔을 수 있어, 물음표를 붙여 따로 불러온다
@@ -243,7 +243,11 @@ test('리눅스 경로: 프로젝트와 임시 폴더 밖을 지우면 묻는다
   t.mock.method(fs.realpathSync, 'native', (file) => file);
   asks(['rm -rf /x', 'rm -rf /a/b', 'rm -rf /etc', 'rm -rf /*', 'rm -rf --no-preserve-root /', 'rm -rf ~/x', 'rm -rf $HOME/x', 'rm -rf /home/me', 'rm -rf /home/me/Proj', 'rm -rf /home/me/proj\\ 2', 'rm -rf /tmp', 'rm -rf /var/tmp', 'rm -rf /tmp/../x', 'rm -rf .git',
     '\\rm -rf /x', 'rm \\\n -rf /x', 'find / -name x -delete', 'cd / && rm -rf x', 'setsid rm -rf /x', 'stdbuf -oL rm -rf /x', 'ionice -c 3 rm -rf /x', 'busybox rm -rf /x', 'flock /tmp/l rm -rf /x', 'flock /tmp/l -c "rm -rf /x"', 'watch -n 2 "rm -rf /x"', 'ls | xargs rm']);
-  passes(['rm -rf dist', 'rm -rf ./dist /tmp/x /var/tmp/x', 'rm -rf /home/me/proj/dist', 'rm "a b" c\\ d', 'find . -name "*.log" -delete', 'find . -name x -exec rm {} \\;', 'echo "\\$(rm -rf /x)"', 'git stash', 'timeout 5 npm test', 'setsid npm start', 'watch ls', 'kill 123', 'pkill node']);
+  passes(['rm -rf dist', 'rm -rf ./dist /tmp/x /var/tmp/x', 'rm -rf /home/me/proj/dist', 'rm "a b" c\\ d', 'find . -name "*.log" -delete', 'find . -name x -exec rm {} \\;', 'echo "\\$(rm -rf /x)"', 'git stash', 'timeout 5 npm test', 'setsid npm start', 'watch ls', 'kill 123', 'pkill chrome', 'pkill -f "node server.js"', 'kill $(lsof -t -i:3000)']);
+});
+
+test('리눅스에서도 node 를 이름으로 한꺼번에 끄면 묻지 않고 돌려보낸다', () => {
+  for (const command of ['pkill node', 'killall -9 node', 'kill -9 $(pgrep node)', "ps aux | grep node | awk '{print $2}' | xargs kill"]) assert.deepEqual(risks(command, root).map((item) => item.block), ['node'], command);
 });
 
 test('sudo 와 서버 자체를 바꾸는 명령은 묻고, 보기만 하면 묻지 않는다', (t) => {

@@ -46,7 +46,7 @@ describe('두 번 실패한 명령', () => {
     x.shell(x.lead, 'git status');
     x.fail(x.lead, TEST, 1);
     const reason = x.shut(x.lead);
-    for (const word of [/더 시도하지 말고 보고하고 끝내세요/, /우회하지/, /실패한 명령·오류 내용·짐작되는 원인·남은 일/, /partial/, /blocked/, /report/]) assert.match(reason, word);
+    for (const word of [/더 시도하지 말고 보고하고 끝내세요/, /우회하지/, /실패한 명령·오류 내용·짐작되는 원인·남은 일/, /cause 는 repeat/, /partial/, /blocked/, /report/]) assert.match(reason, word);
     x.shut(x.lead, `  ${TEST.replace(' ', '   ')} `);
     x.open(x.lead, 'node --test test/b.test.js');
     // 막힌 것은 돌지 않은 것이라 세지 않고, 막은 것이 풀리지도 않는다
@@ -133,7 +133,7 @@ describe('처음부터 다시 세는 것', () => {
   test('되돌려 보내기, 내용 고치기, 다시 실행', async () => {
     const x = room();
     x.fail();
-    x.ok(x.lead, 'report', done('막힘', { result: 'blocked' })); x.end(x.lead);
+    x.ok(x.lead, 'report', done('막힘', { result: 'blocked', cause: 'repeat' })); x.end(x.lead);
     x.ok(x.root, 'send_back', { id: x.lead, reason: '이어서 해결' });
     x.open(x.lead);
     x.fail();
@@ -278,7 +278,7 @@ export async function lead(api) {
   const first = !fs.existsSync(note);
   if (first) { await api.edit('src/a.txt', '고침'); said.push((await api.shell(command)).text); }
   fs.appendFileSync(note, JSON.stringify(said) + '\\n');
-  await api.tool('report', { result: first ? 'partial' : 'done', summary: '끝', changedFiles: ['src/a.txt'], checks: [], unverified: [] });
+  await api.tool('report', { result: first ? 'partial' : 'done', ...(first && { cause: 'repeat' }), summary: '끝', changedFiles: ['src/a.txt'], checks: [], unverified: [] });
 }` });
   fs.writeFileSync(path.join(lab.base, 'bad.mjs'), `import fs from 'node:fs'; fs.appendFileSync(new URL('./ran.txt', import.meta.url), 'x'); console.error('틀림'); process.exit(3);`);
   await lab.setup();

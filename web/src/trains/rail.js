@@ -23,24 +23,21 @@ function reachOf(x, y) {
   const along = inner * (far + side); return along + Math.sqrt(along ** 2 - 2 * inner ** 2 + OUTER ** 2);
 }
 
+// 점들을 잇고 모퉁이를 radius 로 둥글린 길. 모퉁이는 모두 직각이고, 이어진 두 변은 radius 보다 짧지 않다
 export function makePath(points, radius, closed = false) {
-  const out = []; const count = points.length; const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  points.forEach((point, i) => {
-    if (!closed && (i === 0 || i === count - 1)) { out.push(point); return; }
-    const a = points[mod(i - 1, count)]; const b = points[(i + 1) % count]; const la = gap(point, a); const lb = gap(point, b);
-    const d0 = [(point[0] - a[0]) / la, (point[1] - a[1]) / la]; const d1 = [(b[0] - point[0]) / lb, (b[1] - point[1]) / lb];
-    const turn = Math.acos(clamp(d0[0] * d1[0] + d0[1] * d1[1], -1, 1));
-    const half = Math.tan(turn / 2); const cut = Math.min(radius * half, la * (!closed && i === 1 ? 1 : 0.5), lb * (!closed && i === count - 2 ? 1 : 0.5)); const r = cut / half;
-    const side = Math.sign(d0[0] * d1[1] - d0[1] * d1[0]); const s = [point[0] - d0[0] * cut, point[1] - d0[1] * cut]; const c = [s[0] - side * d0[1] * r, s[1] + side * d0[0] * r];
-    const steps = Math.max(3, Math.ceil((turn * r) / 2));
-    for (let j = 0; j <= steps; j += 1) { const q = (side * turn * j) / steps; const [x, y] = [s[0] - c[0], s[1] - c[1]]; out.push([c[0] + x * Math.cos(q) - y * Math.sin(q), c[1] + x * Math.sin(q) + y * Math.cos(q)]); }
+  const out = []; const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  points.forEach(([x, y], i) => {
+    const [a, b] = [points.at(i - 1), points[(i + 1) % points.length]];
+    if (!closed && (!i || b === points[0])) { out.push([x, y]); return; }
+    const [ux, uy, vx, vy] = [Math.sign(x - a[0]), Math.sign(y - a[1]), Math.sign(b[0] - x), Math.sign(b[1] - y)]; const steps = Math.ceil((radius * Math.PI) / 4);
+    for (let j = 0; j <= steps; j += 1) { const q = (j / steps) * (Math.PI / 2); const [back, on] = [radius * (Math.sin(q) - 1), radius * (1 - Math.cos(q))]; out.push([x + ux * back + vx * on, y + uy * back + vy * on]); }
   });
   if (closed) out.push(out[0]);
   const sums = [0]; for (let i = 1; i < out.length; i += 1) sums.push(sums[i - 1] + gap(out[i], out[i - 1]));
   const len = sums.at(-1); const n = Math.ceil(len / STEP); const xs = new Float32Array(n + 1); const ys = new Float32Array(n + 1);
   for (let i = 0, j = 0; i <= n; i += 1) { const s = (i / n) * len; while (j < out.length - 2 && sums[j + 1] < s) j += 1; const q = sums[j + 1] > sums[j] ? (s - sums[j]) / (sums[j + 1] - sums[j]) : 0; xs[i] = lerp(out[j][0], out[j + 1][0], q); ys[i] = lerp(out[j][1], out[j + 1][1], q); }
   // 열린 길의 끝을 넘으면 그 방향으로 곧게 잇는다
-  const at = (s) => { const f = ((closed ? mod(s, len) : s) / len) * n; const i = clamp(Math.floor(f), 0, n - 1); const q = f - i; return [xs[i] + (xs[i + 1] - xs[i]) * q, ys[i] + (ys[i + 1] - ys[i]) * q]; };
+  const at = (s) => { const f = ((closed ? mod(s, len) : s) / len) * n; const i = clamp(Math.floor(f), 0, n - 1); const q = f - i; return [lerp(xs[i], xs[i + 1], q), lerp(ys[i], ys[i + 1], q)]; };
   const near = (x, y) => { let [best, far] = [0, Infinity]; for (let i = 0; i <= n; i += 1) { const d = (xs[i] - x) ** 2 + (ys[i] - y) ** 2; if (d < far) { far = d; best = i; } } return (best / n) * len; };
   // 나아가는 쪽의 왼쪽(고리는 시계 방향이라 바깥)으로 off 만큼 비킨 자리. OFF 만큼이면 대피선 위다
   const beside = (s, off) => { const [x, y] = at(s); if (!off) return [x, y]; const [ax, ay] = at(s - 1); const [bx, by] = at(s + 1); const l = Math.hypot(bx - ax, by - ay) || 1; const [ux, uy] = [(bx - ax) / l, (by - ay) / l]; const far = (off / OFF) * (reachOf(Math.abs(ux), Math.abs(uy)) - CORNER); return [x + uy * far, y - ux * far]; };
@@ -60,8 +57,7 @@ export function planOf(rows, w, pitch, sides) {
   const { two, half, width } = columnsOf(w);
   const heightOf = (row) => 52 + row.lines * pitch;
   const total = [0, 0];
-  for (const row of rows) if (two && sides.has(row.key)) total[sides.get(row.key)] += heightOf(row);
-  for (const row of rows) { if (!two) continue; if (!sides.has(row.key)) { const side = total[0] <= total[1] ? 0 : 1; sides.set(row.key, side); total[side] += heightOf(row); } }
+  for (const row of two ? rows.toSorted((a, b) => sides.has(b.key) - sides.has(a.key)) : []) { if (!sides.has(row.key)) sides.set(row.key, total[0] <= total[1] ? 0 : 1); total[sides.get(row.key)] += heightOf(row); }
   const place = (extra) => {
     const ends = [TOP + INSET + 12, TOP + INSET + 12];
     const placed = rows.map((row) => { const side = two ? sides.get(row.key) : 0; const h = heightOf(row) + extra; const top = ends[side]; ends[side] += h; return { key: row.key, side, top, h, x: side ? half + 8 : EDGE + INSET, w: width }; });

@@ -82,7 +82,7 @@ export const listed = (hub, blocked) => [...Map.groupBy(blocked, (item) => item.
 }).join('\n');
 
 const WAIT = '그 배정이 끝나면 고칠 수 있습니다. 셸이나 사본으로 돌아가지 말고, 이 파일 없이 할 수 있는 나머지를 먼저 하세요. 여러 파일을 함께 고치려던 것이면 나머지만 따로 고치세요. 남은 일이 이것뿐이면 보고하지 말고 턴을 끝내세요. 자리가 나면 허브가 깨웁니다';
-const YIELD = '이 파일은 기다리지 마세요. 지금까지 고친 것이 그 자체로 깨지지 않게 마무리하고, report 를 result: partial 로 불러 summary 에 이 파일에서 남은 일을 적으세요. 보고하면 저쪽이 이어 가고, 남은 일은 위에서 다시 맡깁니다';
+const YIELD = '이 파일은 기다리지 마세요. 지금까지 고친 것이 그 자체로 깨지지 않게 마무리하고, report 를 result: partial, cause: file 로 불러 summary 에 이 파일에서 남은 일을 적으세요. 보고하면 저쪽이 이어 가고, 남은 일은 위에서 다시 맡깁니다';
 const LOOP = `저쪽도 내가 쥔 파일을 기다리고 있어, 서로 기다리면 둘 다 멈춥니다. ${YIELD}`;
 
 const wholeText = (file, editors) => `${file} 는 지금 ${editors.slice(0, 3).map(({ id, name }) => `#${id} ${name}`).join(', ')}${editors.length > 3 ? ` 밖 ${editors.length - 3}개 배정` : ''} 도 함께 고치는 문서라, 통째로 쓰거나 지우거나 되돌리면 그쪽의 수정이 사라집니다. 지금 내용을 다시 읽고 고칠 곳만 편집 도구로 고치세요`;

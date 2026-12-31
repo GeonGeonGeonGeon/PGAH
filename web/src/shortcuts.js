@@ -1,6 +1,6 @@
-// 단축키. 기본값 위에 사용자가 팔레트에서 바꾼 값(서버에 저장)을 덮는다. 한글 입력 중에도 되도록 글자가 아니라 키 자리(code)로 본다.
+// 단축키. 기본값 위에 사용자가 설정이나 팔레트에서 바꾼 값(서버에 저장)을 덮는다. 한글 입력 중에도 되도록 글자가 아니라 키 자리(code)로 본다.
 export const NONE = 'none';
-const DEFAULTS = {
+export const DEFAULTS = {
   home: 'Alt+H', input: 'Alt+T', new: 'Alt+N', 'new-hub': 'Alt+J', 'next-todo': 'Alt+U', 'next-running': 'Alt+I', 'prev-running': 'Alt+Shift+I',
   complete: 'Alt+E', changes: 'Alt+V', restart: 'Alt+B', palette: 'Alt+P', 'add-project': 'Alt+O', trains: 'Alt+R',
 };
@@ -22,7 +22,7 @@ export const actionFor = (combo, custom) => Object.entries(effective(custom)).fi
 
 // 키를 바꾼 뒤의 설정. 바꿀 수 없으면 { problem }
 export function rebind(custom, id, combo) {
-  if (id === 'palette' && combo === NONE) return { problem: '명령 팔레트의 키는 없앨 수 없습니다. 없으면 다시 바꿀 방법이 없습니다' };
+  if (id === 'palette' && combo === NONE) return { problem: '명령 팔레트는 모든 동작을 찾아 여는 곳이라 키를 비워 둘 수 없습니다. 다른 키로는 바꿀 수 있습니다' };
   const owner = combo === NONE ? null : actionFor(combo, custom);
   if (owner === 'palette' && id !== 'palette') return { problem: `${combo} 는 명령 팔레트의 키입니다. 팔레트의 키를 먼저 바꿔 주세요` };
   const next = { ...custom, [id]: combo };

@@ -20,13 +20,16 @@ export const ACTIONS = [
   { id: 'search', label: '문제 검색', hint: '입력칸 밖에서는 / 키' },
   { id: 'add-project', label: '프로젝트 추가', hint: '전에 제거한 것도 다시 추가' },
   { id: 'trains', label: '순환선 보기', hint: '모든 프로젝트의 담당을 기차로' },
-  { id: 'usage', label: '사용량 보기', hint: '하루·주 단위 토큰 그래프' },
+  { id: 'usage', label: '사용량 보기', hint: '쓴 금액, 한도, 금액 알림' },
   { id: 'md',label: 'MD 리더 열기' },
   { id: 'settings', label: '설정' },
   { id: 'toggle-left', label: '왼쪽 패널 접기·펴기' },
   { id: 'toggle-right', label: '오른쪽 패널 접기·펴기' },
   { id: 'restart', label: '빌드 후 재시작', hint: '실행 중인 일은 끊기지 않음' },
 ];
+export const PALETTE = { id: 'palette', label: '명령 팔레트', hint: '모든 동작을 찾아 실행' };
+// 키를 정할 수 있는 모든 것
+export const KEYED = [...ACTIONS, PALETTE];
 
 const handlers = new Map(); // 동작 → 나중에 건 것이 먼저인 목록
 export const canRun = (id) => Boolean(handlers.get(id)?.length);

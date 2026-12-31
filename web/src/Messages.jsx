@@ -1,11 +1,11 @@
 // 오너와 나눈 말. 마지막 답변이 곧 결과이고, 확인한 것·미확인·커밋 메시지만 그 아래에 붙는다.
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Lightbox } from '@astryxdesign/core/Lightbox';
 import { Link } from '@astryxdesign/core/Link';
 import { call } from './api.js';
-import { clock, size, when } from './format.js';
-import { Fold, Level, copy } from './parts.jsx';
+import { clock, dayTitle, sameDay, size, when } from './format.js';
+import { Fold, Level, LevelGuide, copy } from './parts.jsx';
 import { Rich } from './Rich.jsx';
 import { act } from './store.js';
 import { problem, toast } from './toasts.js';
@@ -26,14 +26,32 @@ export function LogLines({ items, more }) {
   );
 }
 
+// 펼친 진행 기록. 다시 읽다가 실패하면 앞서 읽은 것은 남기고 까닭을 함께 보인다
+export function LogBody({ data, error, onReload }) {
+  return (
+    <>
+      {error && <p className="quiet unread"><span className="tone-fail" role="alert">진행 기록을 읽지 못했습니다: {error}</span> <button type="button" className="mdlink" onClick={onReload}>다시 읽기</button></p>}
+      {data ? <LogLines {...data} /> : !error && <p className="quiet" role="status">읽는 중</p>}
+    </>
+  );
+}
+
 const LogFold = memo(({ issueId, log }) => {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
-  useEffect(() => { if (open) call(`/issues/${issueId}/log?after=${log.after}`).then(setData, (error) => problem(error.message)); }, [open, issueId, log]);
+  const [error, setError] = useState(null);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (!open) return undefined;
+    let isOld = false; // 늦게 온 앞의 답이 새 답을 덮지 않게 한다
+    setError(null);
+    call(`/issues/${issueId}/log?after=${log.after}`).then((value) => { if (!isOld) setData(value); }, (failed) => { if (!isOld) setError(failed.message); });
+    return () => { isOld = true; };
+  }, [open, issueId, log, turn]);
   return (
     <div>
       <button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} 진행 기록 {log.count}개 · <span className={log.failed ? 'tone-fail' : undefined}>실패 {log.failed}</span></button>
-      {open && data && <LogLines {...data} />}
+      {open && <LogBody data={data} error={error} onReload={() => setTurn(turn + 1)} />}
     </div>
   );
 });
@@ -60,6 +78,7 @@ function Checks({ result }) {
   const confirm = (check) => act(() => call(`/reports/${check.reportId}/confirm`, { checkId: check.id }));
   return (
     <Fold title={`확인한 항목 ${result.checks.length}개`}>
+      <LevelGuide />
       <div className="rows">
         {result.checks.map((check) => (
           <div className="row" key={`${check.reportId}:${check.id}`}>
@@ -73,13 +92,22 @@ function Checks({ result }) {
   );
 }
 
-function Unverified({ items }) {
+function Unverified({ items, reportId }) {
+  const [sending, setSending] = useState(null);
   if (!items.length) return null;
+  const confirm = async (item) => { setSending(item.tag); await act(() => call(`/reports/${reportId}/confirm-unverified`, { tag: item.tag })); setSending(null); };
   const left = items.filter((item) => !item.done).length;
   const solved = items.length - left;
   return (
     <Fold title={<>{left > 0 && <b className="tone-ask">미확인 {left}개</b>}{left > 0 && solved > 0 && ' · '}{solved > 0 && `미확인이었다가 해결됨 ${solved}개`}</>}>
-      <ul className="marks">{items.map((item) => <li key={item.tag} style={item.done ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>{item.text}</li>)}</ul>
+      <div className="rows">
+        {items.map((item) => (
+          <div className="row" key={item.tag}>
+            <div className="grow"><span style={item.done ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>{item.text}</span>{item.done && item.byUser && <div className="what">내가 직접 확인함</div>}</div>
+            {!item.done && <Button size="sm" label="직접 확인함" tooltip="내가 직접 보고 맞았을 때 누릅니다" isDisabled={sending !== null} onClick={() => confirm(item)} />}
+          </div>
+        ))}
+      </div>
     </Fold>
   );
 }
@@ -87,10 +115,18 @@ function Unverified({ items }) {
 // 허브가 작업 전후 파일을 견줘 찾은 것. 보고한 쪽이 말하지 않아도 드러낸다
 const FOUND = [['outside', '맡은 경로 밖에서 바뀐 파일'], ['unreported', '보고에 빠진 파일']];
 const Found = ({ files }) => FOUND.map(([key, title]) => files[key].length > 0 && <Fold key={key} title={<b className="tone-ask">{title} {files[key].length}개</b>}><ul className="marks">{files[key].map((file) => <li key={file} className="mono">{file}</li>)}</ul></Fold>);
-const Verified = ({ done, text }) => (done ? <div className="small" title={text}>검증 반영됨</div> : <div className="small"><span className="tone-ask">검증 못 함</span> · {text}</div>);
+// 작은 수정이라 일부러 건너뛴 것(small)은 탈이 난 것이 아니라 경고 색을 쓰지 않는다. 검증한 것으로 보여서도 안 된다
+function Verified({ done, small, text }) {
+  if (done) return <div className="small" title={text}>검증 반영됨</div>;
+  return <div className="small">{small ? '검증 건너뜀' : <span className="tone-ask">검증 못 함</span>} · {text}</div>;
+}
+
+const done = (title) => toast({ title, ms: 2500, key: 'copied' });
+const take = (text, title) => copy(text).then(() => done(title), (error) => toast({ title: '복사하지 못했습니다', text: error.message, tone: 'error', ms: 6000, key: 'copied' }));
+// 답변의 원문. 접어 둔 자세한 내용까지 담는다
+export const wordsOf = ({ text, result }) => [text, result?.details].filter(Boolean).join('\n\n');
 
 function Commit({ issueId, message, fileCount }) {
-  const done = (title) => toast({ title, ms: 2500, key: 'copied' });
   const copyFiles = async () => {
     try {
       const { files } = await call(`/issues/${issueId}/changes`);
@@ -101,7 +137,7 @@ function Commit({ issueId, message, fileCount }) {
   return (
     <div className="box said">
       <b>커밋 메시지</b> <span className="quiet">커밋은 직접 합니다</span>
-      <div className="row"><span className="grow mono">{message}</span><Button size="sm" label="메시지 복사" onClick={() => copy(message).then(() => done('메시지를 복사했습니다'))} />{fileCount > 0 && <Button size="sm" label={`파일 ${fileCount}개 복사`} onClick={copyFiles} />}</div>
+      <div className="row"><span className="grow mono">{message}</span><Button size="sm" label="메시지 복사" onClick={() => take(message, '메시지를 복사했습니다')} />{fileCount > 0 && <Button size="sm" label={`파일 ${fileCount}개 복사`} onClick={copyFiles} />}</div>
     </div>
   );
 }
@@ -111,13 +147,13 @@ const Owner = memo(({ message, isLast, issueId, fileCount, onDetail }) => {
   return (
     <>
       <div className="said" data-answer>
-        <div className="who">오너<time>{clock(message.at)}</time></div>
+        <div className="who">오너<time>{clock(message.at)}</time><Button size="sm" variant="ghost" label="답변 복사" onClick={() => take(wordsOf(message), '답변을 복사했습니다')} /></div>
         <div className="box">
           <Rich>{message.text}</Rich>
           {result && (
             <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
               {result.details && <Fold title="자세히"><div style={{ marginTop: 6 }}><Rich level={4}>{result.details}</Rich></div></Fold>}
-              <Unverified items={result.unverified} />
+              <Unverified items={result.unverified} reportId={result.reportId} />
               <Found files={result.files} />
               <Checks result={result} />
               {result.verified && <Verified {...result.verified} />}
@@ -135,14 +171,32 @@ function Mine({ message }) {
   const [open, setOpen] = useState(false);
   const plan = message.approval?.status === 'approved' && message.approval.text;
   return (
-    <div className="mine">
-      {message.text}
-      <Files files={message.files} />
-      {plan && <div><button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} 승인한 계획</button>{open && <div style={{ whiteSpace: 'normal' }}><Rich level={4}>{plan}</Rich></div>}</div>}
+    <div className="me">
+      <div className="who">나<time>{clock(message.at)}</time></div>
+      <div className="mine">
+        {message.text}
+        <Files files={message.files} />
+        {plan && <div><button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} 승인한 계획</button>{open && <div style={{ whiteSpace: 'normal' }}><Rich level={4}>{plan}</Rich></div>}</div>}
+      </div>
     </div>
   );
 }
-const Say = memo(({ message, ...rest }) => (message.sender === 'user' ? <Mine message={message} /> : message.sender === 'owner' ? <Owner message={message} {...rest} /> : <div className={`center${message.text.includes('\n') ? ' lines' : ''}`}>{message.text}</div>));
+
+// 다른 문제의 배정을 멈췄다는 줄에서 바로 다시 실행한다. 지금 할 수 있는지는 서버가 정해 rerun 으로 준다
+function Rerun({ messageId, assignmentId }) {
+  const sending = useRef(false); // 단추가 막힌 모습으로 바뀌기 전에 또 눌려도 한 번만 보낸다
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (sending.current) return;
+    sending.current = true; setBusy(true);
+    await act(() => call(`/assignments/${assignmentId}/rerun`, { messageId }));
+    sending.current = false; setBusy(false);
+  };
+  return <div className="acts"><Button size="sm" label="다시 실행" tooltip="멈춘 일을 이어서 합니다. 화면은 이 문제에 그대로 있습니다" isDisabled={busy} onClick={run} /></div>;
+}
+const Notice = ({ message }) => <div className={`center${message.text.includes('\n') ? ' lines' : ''}`}>{message.text}{message.rerun && <Rerun messageId={message.id} assignmentId={message.rerun.assignmentId} />}</div>;
+
+const Say = memo(({ message, ...rest }) => (message.sender === 'user' ? <Mine message={message} /> : message.sender === 'owner' ? <Owner message={message} {...rest} /> : <Notice message={message} />));
 
 export function Messages({ view, onDetail }) {
   const { issue, messages, logs, fileCount } = view;
@@ -150,8 +204,9 @@ export function Messages({ view, onDetail }) {
   const last = messages.findLast((message) => message.sender === 'owner')?.id;
   return (
     <>
-      {messages.map((message) => (
+      {messages.map((message, index) => (
         <div key={message.id} style={{ display: 'contents' }}>
+          {(index === 0 || !sameDay(messages[index - 1].at, message.at)) && <div className="day">{dayTitle(message.at)}</div>}
           <Say message={message} isLast={message.id === last} issueId={issue.id} fileCount={message.id === last ? fileCount : 0} onDetail={onDetail} />
           {after.get(message.id)?.count > 0 && <LogFold issueId={issue.id} log={after.get(message.id)} />}
         </div>

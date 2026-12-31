@@ -32,7 +32,7 @@ export async function lead(api) {
   fs.writeFileSync(memory, goal);
   const [word, name] = goal.split(' ');
   log({ on: 'turn', name, beside: (/\\[함께 도는 배정\\]([\\s\\S]*)/.exec(api.prompt)?.[1].match(/: \\S+ \\S+ ·/g) ?? []).length, again: api.prompt.includes('기다리던 파일을 이제') });
-  const report = (result) => api.tool('report', { result, summary: name, changedFiles: ['src'], checks: [], unverified: [] });
+  const report = (result) => api.tool('report', { result, ...(result === 'partial' && { cause: 'file' }), summary: name, changedFiles: ['src'], checks: [], unverified: [] });
   // 한 파일에 제 이름을 한 줄 더한다. 막히면 어떻게 할지 돌려준다
   const add = async (file) => {
     if (read(file).includes(name + '\\n')) return 'ok';

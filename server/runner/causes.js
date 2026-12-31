@@ -1,4 +1,5 @@
 // CLI 가 멈춘 까닭 가운데 바깥 환경 탓(인터넷, AI 서비스)과 말없이 사라진 것을 가려낸다. 두 어댑터가 함께 쓴다.
+// 까닭은 CLI 가 주는 오류 종류와 HTTP 번호로 먼저 가리고(causeOf), 없을 때만 문구로 가린다.
 // 문구는 설치된 CLI(Claude Code 2.1, Codex 0.180)를 가짜 서버로 돌려 받은 것과 그 안에 든 안내 글이다.
 const NETWORK = /\b(ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH)\b|connection (error|refused|reset|closed|failed|lost|timed out)|connection .{0,30}was (lost|closed)|computer went to sleep|unable to connect|can.?t reach the api|fetch failed|socket hang up|(request|operation) timed out|error sending request|waiting for network|stream disconnected before completion(?!: (incomplete response|websocket request exceeds))/i;
 const SERVICE = /overloaded|at capacity|high (demand|load)|\b(status:?|api error:) (429|5\d\d)\b|internal server error|service unavailable|bad gateway|gateway time-?out|server is temporarily/i;
@@ -29,6 +30,24 @@ export function envCause(text) {
     if (VERDICT.test(line)) return null;
   }
   return null;
+}
+
+// CLI 가 적은 오류 종류(kind)와 HTTP 번호(status)로 먼저 가리고, 그것으로 모를 때만 문구로 가린다.
+// kind 는 어댑터가 제 CLI 의 이름을 옮긴 것이다: limit·login·network·service·fatal 은 그대로 까닭이고,
+// mistake 는 요청이 잘못된 것(기다려도 같다), rate 는 429(다 쓴 것인지 잠깐 몰린 것인지는 말하지 않는다), server 는 서비스나 인터넷(어느 쪽인지 말하지 않는다).
+// said 는 어댑터가 제 문구로 찾은 것 { limit, fatal, login }. → 까닭. 모르면 null
+export function causeOf({ kind = null, status = null }, said, text) {
+  if (kind === 'mistake') return said.fatal ? 'fatal' : 'mistake';
+  if (kind && kind !== 'rate' && kind !== 'server') return kind;
+  if (status >= 500) return 'service';
+  if (status === 401) return 'login';
+  if (said.limit) return 'limit';
+  if (kind === 'rate' || status === 429) return 'service';
+  if (said.fatal) return 'fatal';
+  if (said.login) return 'login';
+  // 요청 자체를 물린 것(400 등)은 다시 보내도 같다
+  if (status >= 400 && status !== 408) return 'mistake';
+  return envCause(text) ?? (kind || status ? 'service' : null);
 }
 
 // 윈도우를 끄거나 로그아웃할 때, 창을 닫을 때, 끄는 중이라 뜨지 못했을 때의 종료 코드.

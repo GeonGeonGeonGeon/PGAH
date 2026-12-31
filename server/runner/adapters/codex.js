@@ -1,8 +1,12 @@
 // Codex 어댑터. 모양은 claude.js 와 같다.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { parseReset } from '../reset-time.js';
-import { readLimits, trustHooks } from '../codex-server.js';
+import { readLimits, readModels, trustHooks } from '../codex-server.js';
 import { codexScript } from '../installed.js';
-import { envCause, vanished, verdictOf } from '../causes.js';
+import { causeOf, vanished, verdictOf } from '../causes.js';
 import { quoteSh } from '../shell.js';
 import { signatureOf } from './claude.js';
 import { failureOf } from '../../core/stall.js';
@@ -46,16 +50,30 @@ const SANDBOX = LINUX ? {} : { 'windows.sandbox': 'elevated' };
 const HABITS = LINUX ? '- 파일은 셸이 아니라 apply_patch 로만 고친다.' : `- 파일은 셸이 아니라 apply_patch 로만 고친다.
 - Get-Content 와 Select-String 은 한글을 깨뜨린다. 파일은 cmd /c type "폴더\\파일" 로 읽고(경로는 \\ 로), 찾기는 rg -n "낱말" 경로, 목록은 rg --files 경로 로 한다.`;
 
+// 이미 연 셸에 넣는 글(write_stdin)은 훅을 거치지 않아, node 나 powershell 을 열어 두면 무엇이든 검사 없이 돌릴 수 있다.
+// 글을 받는 것은 tty 로 연 명령뿐이라 tty 를 끈다. 오래 걸리는 명령을 빈 글로 기다리거나 Ctrl-C 로 멈추는 것은 그대로 된다.
+// Codex 는 모르는 기능 이름을 받으면 켜지지 않으므로, 설치된 버전이 아는지 먼저 묻는다. 모르거나 묻지 못했으면 넣지 않는다
+const TTY = 'unified_exec_tty';
+const asked = new Map();
+export async function ttyOff(script) {
+  try {
+    const key = `${script} ${fs.statSync(script).mtimeMs}`;
+    if (!asked.has(key)) asked.set(key, new Promise((resolve, reject) => { execFile(process.execPath, [script, 'features', 'list'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }, (error, out) => (error ? reject(error) : resolve(out))); }).catch((error) => { asked.delete(key); throw error; }));
+    return new RegExp(`^${TTY}\\s`, 'm').test(await asked.get(key)) ? { [`features.${TTY}`]: false } : {};
+  } catch { return {}; }
+}
+
 async function command(ctx, session) {
   const hooks = hookSettings(ctx);
   const servers = Object.fromEntries(Object.entries(ctx.servers).map(([name, { type, alwaysLoad, ...server }]) => [`mcp_servers.${quote(name)}`, { ...server, tool_timeout_sec: 86400, default_tools_approval_mode: 'approve' }]));
+  const [state, tty] = await Promise.all([trustHooks(hooks, ctx.cache), ttyOff(codexScript())]);
   const args = [codexScript(), 'exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--web-search', 'live',
     // 새 대화에서만 받는다. 이어 가면 처음 정한 값이 남는다
     ...(session ? [] : ['--no-subagents']), '-C', ctx.cwd,
     '-s', ctx.readOnly ? 'read-only' : 'danger-full-access', '-m', ctx.model, ...(ctx.effort ? ['--effort', ctx.effort] : []),
     // 위험 명령은 on-request 여야 사용자가 허용한 뒤 실제로 돈다. 읽기 전용은 샌드박스 밖으로 나갈 길을 아예 없앤다
-    ...settings({ approval_policy: ctx.readOnly ? 'never' : 'on-request', ...SANDBOX, ...OWN, ...servers }),
-    ...hooks, ...settings({ 'hooks.state': await trustHooks(hooks, ctx.cache) }),
+    ...settings({ approval_policy: ctx.readOnly ? 'never' : 'on-request', ...SANDBOX, ...OWN, ...tty, ...servers }),
+    ...hooks, ...settings({ 'hooks.state': state }),
     ...(session ? ['resume', session] : []), '-'];
   const prompt = session ? ctx.prompt : `${ctx.system}\n${HABITS}\n\n---\n\n${ctx.prompt}`;
   return { command: ctx.node, args, env: ENV, files: { 'prompt.txt': prompt }, hookCheck: true };
@@ -119,24 +137,62 @@ const LOGIN = /not logged in|codex login|401 unauthorized|sign in again/i;
 // 언제나 적는 안내라 까닭이 아니다
 const GREETING = /^Reading (additional input|prompt) from stdin.*$/gm;
 
+// exec --json 은 오류의 글만 주고, 종류(codex_error_info)는 대화 기록 파일의 턴 끝에만 적힌다(0.180 을 가짜 서버로 돌려 확인). 이름 → causes.js 의 kind.
+// 없는 이름과 other(연결 끊김도, 요청이 잘못된 것도 이렇게 온다)는 문구로 가린다
+const KINDS = {
+  usage_limit_exceeded: 'limit', api_key_spend_limit_exceeded: 'limit', project_spend_limit_exceeded: 'limit', organization_spend_limit_exceeded: 'limit', gateway_spend_limit_exceeded: 'limit',
+  rate_limit_exceeded: 'rate', server_overloaded: 'service', internal_server_error: 'service', unauthorized: 'login', model_not_found: 'fatal',
+  context_window_exceeded: 'mistake', invalid_prompt: 'mistake', bad_request: 'mistake',
+};
+const TAIL = 256 * 1024;
+
+// 이 대화의 기록 파일에서 방금 받은 오류의 { kind, status }. 파일이 없거나(보조 호출) 모양이 다르면 빈 것.
+// 이어 간 대화의 파일에는 앞 실행의 오류도 있어 글이 같은 것만 본다. 중계가 CODEX_* 를 빼고 띄우므로 자리는 늘 홈 폴더다
+function savedError(session, message) {
+  if (!/^[\w-]+$/.test(session ?? '') || !message) return {};
+  try {
+    const root = path.join(os.homedir(), '.codex', 'sessions');
+    const [name] = fs.globSync(`*/*/*/rollout-*-${session}.jsonl`, { cwd: root });
+    if (!name) return {};
+    const file = fs.openSync(path.join(root, name), 'r');
+    let text;
+    try {
+      const size = fs.fstatSync(file).size;
+      const tail = Buffer.alloc(Math.min(size, TAIL));
+      text = tail.toString('utf8', 0, fs.readSync(file, tail, 0, tail.length, size - tail.length));
+    } finally { fs.closeSync(file); }
+    for (const line of text.split('\n').reverse()) {
+      if (!line.includes('"codex_error_info"')) continue;
+      let error;
+      try { error = JSON.parse(line).payload?.error; } catch { continue; } // 잘린 줄
+      if (error?.message !== message) continue;
+      const info = error.codex_error_info;
+      if (typeof info === 'string') return { kind: KINDS[info] };
+      const status = Object.values(info ?? {})[0]?.http_status_code; // { http_connection_failed: { http_status_code: 401 } }
+      return Number.isInteger(status) ? { status } : {};
+    }
+  } catch { /* 읽지 못하면 문구로 가린다 */ }
+  return {};
+}
+
 async function outcome({ lines, code, stderr, now }) {
   const all = lines.flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
   if (code === 0 && all.some((message) => message.type === 'turn.completed')) return {};
   const failed = all.findLast((message) => message.type === 'turn.failed') ?? all.findLast((message) => message.type === 'error');
   const said = (stderr ?? '').replace(GREETING, '');
   const message = String(failed?.error?.message ?? failed?.message ?? verdictOf(said)).trim().slice(-400) ||`CLI 가 종료 코드 ${code} 로 끝남`;
-  if (LIMIT.test(message)) {
+  const { kind, status } = failed ? savedError(all.findLast((item) => item.type === 'thread.started')?.thread_id, failed.error?.message ?? failed.message) : {};
+  const cause = causeOf({ kind, status }, { limit: LIMIT.test(message), fatal: /model is not supported/i.test(message), login: LOGIN.test(message) }, message);
+  if (cause === 'limit') {
     const reached = (await readLimits().catch(() => [])).filter((item) => item.used >= 1 && item.resetsAt > now).sort((a, b) => b.resetsAt - a.resetsAt)[0];
     return { limit: { scope: ONE_MODEL.test(message) ? 'model' : '*', window: reached?.window ?? null, resetsAt: reached?.resetsAt ?? parseReset(message, now) } };
   }
-  if (/no (saved )?(session|conversation|thread|rollout) found|(session|thread|rollout).{0,40}not found/i.test(message)) return { error: { kind: 'session', message } };
-  if (/model is not supported/i.test(message)) return { error: { kind: 'fatal', message } };
-  if (LOGIN.test(message)) return { error: { kind: 'login', message } };
+  if (!kind && !status && /no (saved )?(session|conversation|thread|rollout) found|(session|thread|rollout).{0,40}not found/i.test(message)) return { error: { kind: 'session', message } };
+  if (cause === 'fatal' || cause === 'login') return { error: { kind: cause, message } };
   if (!failed && vanished(code, said)) return { error: { kind: 'lost', message } };
-  const kind = envCause(message);
-  return { error: { ...(kind && { kind }), message } };
+  return { error: { ...(cause && cause !== 'mistake' && { kind: cause }), message } };
 }
 
 export default {
-  id: 'codex', editTool: 'apply_patch', shell: LINUX ? 'bash' : 'powershell', hold: true, start: (ctx) => command(ctx, null), resume: (ctx, session) => command(ctx, session), once, events, outcome,
+  id: 'codex', editTool: 'apply_patch', shell: LINUX ? 'bash' : 'powershell', hold: true, start: (ctx) => command(ctx, null), resume: (ctx, session) => command(ctx, session), once, models: readModels, events, outcome,
 };

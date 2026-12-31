@@ -10,6 +10,12 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test \"test/*.test.js\"",
+    "test:flow": "node test/areas.js flow",
+    "test:files": "node test/areas.js files",
+    "test:ai": "node test/areas.js ai",
+    "test:screen": "node test/areas.js screen",
+    "test:setup": "node test/areas.js setup",
+    "test:process": "node test/areas.js process",
     "build": "node scripts/prepare.js --page"
   },
   "devDependencies": {

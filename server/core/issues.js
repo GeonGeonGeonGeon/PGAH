@@ -4,7 +4,7 @@ import { post, wake } from './inbox.js';
 import { haltOf, saidOf } from './after.js';
 import { lastReport } from './evidence.js';
 import { pendingOf, withdraw } from './approvals.js';
-import { askedBy } from './questions.js';
+import { askedBy, liveRules } from './questions.js';
 import { CLOUD_LABEL, cloudOf } from './cloud.js';
 import { grams, likeness } from '../shared/words.js';
 
@@ -22,7 +22,7 @@ function searchIssues(hub, projectId, query, { exclude, limit = 5 }) {
   const wanted = grams(query);
   if (!wanted.size) return [];
   return hub.store.all("SELECT * FROM issues WHERE project_id = ? AND status <> 'merged'", projectId).filter((issue) => !exclude.has(issue.id)).map((issue) => {
-    const own = [issue.title, issue.request, ...issue.rules.map((rule) => rule.text), ...issue.tried.map((item) => item.what)].join(' ');
+    const own = [issue.title, issue.request, ...liveRules(issue).map((rule) => rule.text), ...issue.tried.map((item) => item.what)].join(' ');
     return { issue, score: likeness(wanted, own) };
   }).filter((item) => item.score >= 0.3).sort((a, b) => b.score - a.score || b.issue.updated_at - a.issue.updated_at).slice(0, limit);
 }

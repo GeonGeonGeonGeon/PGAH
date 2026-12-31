@@ -8,13 +8,13 @@ import { askLeftFindings, finishVerifier, verificationFor, verifyFirst } from '.
 import { beginLanding, heldBack } from './landing.js';
 import { restartMark } from './restart.js';
 
-// 보고하고 끝난 턴. 검증자의 것은 따로 받고, 오너의 것은 먼저 검증을 거친다. 사본에서 일한 담당의 것은 원본에 합친 뒤에 확정한다(landing.js)
+// 보고하고 끝난 턴. 검증자의 것은 따로 받고, 오너의 것은 먼저 검증을 거친다(작은 수정은 verifyFirst 가 바로 내보낸다). 사본에서 일한 담당의 것은 원본에 합친 뒤에 확정한다(landing.js)
 export function takeReport(hub, run, assignment) {
   if (assignment.role === 'verifier') finishVerifier(hub, run, assignment);
   else if (assignment.role === 'owner' ? !verifyFirst(hub, run, assignment) : !beginLanding(hub, run, assignment)) finalizeReport(hub, run, assignment, assignment.role === 'lead' && heldBack(hub, assignment).length ? { unmerged: { why: '막힘으로 보고해 합치지 않음' } } : {});
 }
 
-// landed: 사본에서 한 일을 원본에 합쳤는지 { merged } 또는 { unmerged }
+// landed: 사본에서 한 일을 원본에 합쳤는지 { merged } 또는 { unmerged }. 오너의 보고면 자동 검증을 건너뛰었는지 { small }(verify.js)
 export function finalizeReport(hub, run, assignment, landed = {}) {
   const body = run.report;
   const now = hub.now();

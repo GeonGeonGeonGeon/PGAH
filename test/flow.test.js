@@ -127,7 +127,7 @@ test('L1 담당은 받은 경로 안에서 승인 없이 나누고, 작업자들
   assert.equal(h.store.get('issues', id).level, 'L1');
 });
 
-test('질문은 한 단계씩 올라가고, 사용자의 답은 카드 규칙이 된다', () => {
+test('질문은 한 단계씩 올라가고, 사용자의 답은 규칙이 되지 않고 카드에 남는다', () => {
   const h = makeHub();
   const { issue, root, lead } = approved(h);
   h.ok(lead, 'delegate', { assignments: [job('일꾼1', ['src/a']), job('일꾼2', ['src/b'])] }); h.end(lead);
@@ -140,7 +140,8 @@ test('질문은 한 단계씩 올라가고, 사용자의 답은 카드 규칙이
   h.ok(root, 'ask_user', { questions: [{ text: '버튼 색을 정해 주세요', why: '정해진 것이 없음', options: ['파랑', '빨강'] }] }); h.end(root);
   assert.equal(h.status(root), 'waiting_answer');
   answerFromUser(h.hub, issue, [{ id: askedToUser(h.hub, issue)[0].id, answer: '빨강' }]);
-  assert.match(h.store.get('issues', issue).rules.at(-1).text, /버튼 색을 정해 주세요 → 빨강/);
+  assert.ok(!h.store.get('issues', issue).rules.some((rule) => /버튼 색/.test(rule.text)));
+  assert.match(h.prompt(root), /\[문제 카드[\s\S]*사용자의 답 Q3: 버튼 색을 정해 주세요 → 빨강/);
   assert.match(h.prompt(root), /답 Q3 · 사용자/);
   h.ok(root, 'answer', { id: 'Q2', answer: '빨강', basis: 'R2' }); h.end(root);
   h.ok(lead, 'answer', { id: 'Q1', answer: '빨강', basis: '오너의 답' }); h.end(lead);

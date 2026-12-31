@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { makeHub, job, done } from './helpers.js';
 import { retry, stop } from '../server/core/control.js';
 import { decideMemories, pendingMemories, profileOf } from '../server/core/memory.js';
+import { landedUndo } from '../server/core/landed.js';
 import { applyUndo, previewUndo } from '../server/core/undo.js';
 import { addItem } from '../server/files/profiles.js';
 import { risks } from '../server/shared/commands.js';
@@ -77,7 +78,7 @@ test('아무 때나 멈추고 실패하고 사라지고 한도에 걸려도, 한
       const file = plan[pick(plan.length || 1)];
       const { ok, reason = '' } = file ? h.seats(id, [file]) : { ok: true };
       if (file && ok) { plans.set(id, plan.filter((item) => item !== file)); owns.set(run.id, [...owns.get(run.id) ?? [], file]); }
-      if (/result: partial/.test(reason) || /\[서로 기다림\]/.test(h.prompt(id))) { seen.partial += 1; h.ok(id, 'report', done('일부', { result: 'partial' })); end({}); } else if (!plans.get(id).length) { h.ok(id, 'report', done()); end({}); } else if (!ok && plans.get(id).length === 1) end({});
+      if (/result: partial/.test(reason) || /\[서로 기다림\]/.test(h.prompt(id))) { seen.partial += 1; h.ok(id, 'report', done('일부', { result: 'partial', cause: 'file' })); end({}); } else if (!plans.get(id).length) { h.ok(id, 'report', done()); end({}); } else if (!ok && plans.get(id).length === 1) end({});
     }
     assert.ok(ids.every((id) => ['reported', 'failed', 'cancelled'].includes(h.status(id))), `남은 배정(${seed})`);
     assert.equal(held(h).length + h.store.one('SELECT count(*) AS n FROM seat_waits').n, 0, `남은 자리(${seed})`);
@@ -94,7 +95,7 @@ test('문제가 다른 배정도 같은 파일은 차례를 지키고, 서로 �
   h.take(a, X); h.take(b, Y);
   h.sleep(a, Y);
   h.blocked(b, X, /result: partial/);
-  finish(h, b, {}, { result: 'partial' });
+  finish(h, b, {}, { result: 'partial', cause: 'file' });
   h.take(a, Y); finish(h, a);
   h.ok(two.root, 'send_back', { id: b, reason: 'x 를 마저' });
   h.take(b, X); finish(h, b);
@@ -207,7 +208,7 @@ test('스크립트로 바꾼 파일도 그 배정이 끝나기 전에 남이 고
   assert.equal(second.ok, false);
 });
 
-test('차례로 고친 파일은 뒤의 것을 되돌리면 앞의 것만 남고, 앞의 것만 되돌리려 하면 뒤의 수정을 지우기 전에 묻는다', (t) => {
+test('차례로 고친 파일은 뒤의 것을 되돌리면 앞의 것만 남고, 앞의 것만 되돌리려 하면 뒤의 수정을 지우기 전에 묻는다', async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), '허브 차례 '));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const file = path.join(folder, X);
@@ -222,7 +223,11 @@ test('차례로 고친 파일은 뒤의 것을 되돌리면 앞의 것만 남고
   h.take(b, X);
   assert.equal(previewUndo(h.hub, { issueId: id, assignmentId: a }).items[0].state, 'busy');
   finish(h, b, { changes: [change(X, { touched: true, before: keep('원본+a'), after: keep('원본+a+b') })] });
-  assert.throws(() => applyUndo(h.hub, { issueId: id, assignmentId: a }), /또 바뀐 파일/);
+  const scope = { issueId: id, assignmentId: a };
+  const [item] = previewUndo(h.hub, scope, await landedUndo(h.hub, scope)).items;
+  assert.deepEqual([item.state, item.by.map((owner) => owner.assignmentId), item.choices], ['stuck', [b], ['whole']]);
+  for (const force of [false, true]) assert.throws(() => applyUndo(h.hub, { ...scope, force }, new Map([[X, { now: item.now, start: item.start, why: item.why }]])), /이것만 되돌릴 수 없습니다/);
+  assert.throws(() => applyUndo(h.hub, scope), /다시 해 주세요/, '셈하지 않고 부르면 지우지 않는다');
   assert.equal(fs.readFileSync(file, 'utf8'), '원본+a+b');
   applyUndo(h.hub, { issueId: id, assignmentId: b });
   assert.equal(fs.readFileSync(file, 'utf8'), '원본+a');

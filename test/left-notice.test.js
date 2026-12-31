@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mergeInto } from '../server/core/issues.js';
-import { alive, commandName, namesOf } from '../server/runner/processes.js';
+import { alive, argsOf, commandName, leftBehind, namesOf } from '../server/runner/processes.js';
 import { makeHub } from './helpers.js';
 import { makeLab, sleep, until } from './lab.js';
 
@@ -81,6 +81,34 @@ test('한 명령이 띄운 것은 맨 위의 것만 적고, 많으면 줄이며,
   assert.deepEqual(namesOf([1, 2, 3, 4, 5].map((pid) => item(pid, 0, 'node', `${pid}.js`))), ['node 1.js(번호 1)', 'node 2.js(번호 2)', 'node 3.js(번호 3)', '그 밖에 2개']);
   assert.deepEqual(namesOf([item(1, 0, 'git', 'fsmonitor--daemon', 'run', '--detach')]), []);
   assert.deepEqual(namesOf([]), []);
+});
+
+test('윈도우의 명령줄을 나눠도 따옴표 안의 비밀값이 이름에 섞이지 않는다', () => {
+  assert.deepEqual(argsOf(String.raw`"C:\Program Files\nodejs\node.exe" "C:\일 폴더\vite.js"  --key "a \"b\" c" "" C:\끝\ `), ['C:\\Program Files\\nodejs\\node.exe', 'C:\\일 폴더\\vite.js', '--key', 'a "b" c', '', 'C:\\끝\\']);
+  assert.deepEqual(argsOf(String.raw`x "C:\폴더\\" y`), ['x', 'C:\\폴더\\', 'y']);
+  assert.deepEqual(argsOf(''), []);
+  const name = (line) => commandName({ name: 'node', args: argsOf(line).slice(1) });
+  assert.equal(name(String.raw`node -e "fetch(\"hunter2 a.js\")" hunter2.js`), 'node');
+  assert.equal(name('node "C:\\a b\\server.js" "hunter2 x.js"'), 'node server.js');
+});
+
+test('그 실행이 띄운 것만 고르고, 다른 실행의 것과 도구 서버에서 나온 것은 뺀다', () => {
+  const item = (pid, ppid, more = {}) => ({ pid, ppid, console: 0, born: pid, mark: null, helper: false, ...more });
+  const list = [
+    item(1, 0, { mark: 'C:\\data\\runs\\7' }), item(2, 1), item(3, 99, { console: 1 }), // 표시가 있는 것, 그 자식, 그 콘솔에 붙은 것
+    item(4, 0, { mark: 'C:\\data\\runs\\70' }), item(5, 0), // 다른 실행의 것, 사용자의 것
+    item(6, 0, { mark: 'C:\\data\\runs\\7', helper: true }), item(7, 6, { mark: 'C:\\data\\runs\\7' }), item(8, 7),
+  ];
+  assert.deepEqual(leftBehind(list, 'C:\\data\\runs\\7').map(({ pid }) => pid), [1, 2, 3]);
+});
+
+test('도는 턴이 없는 배정을 멈췄는데 확인하지 못해도 한 번 알린다', () => {
+  const h = makeHub();
+  const { id, root } = h.issue();
+  const run = h.live(root).run.id;
+  h.end(root);
+  for (let again = 0; again < 2; again += 1) h.runner.handlers.events(run, [{ kind: 'left-unsure' }], null);
+  assert.deepEqual(told(h, 'left-unsure').map((item) => item.issue_id), [id]);
 });
 
 // ── 진짜 서버 ──

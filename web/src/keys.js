@@ -22,11 +22,19 @@ function read(event) {
   return true;
 }
 
+// 새 단축키를 기다리는 동안에는 누른 키를 모두 그쪽(Shortcuts.jsx)에 넘기고, 여기의 키는 하나도 실행하지 않는다. 돌려주는 함수를 부르면 풀린다
+let waiting = null;
+export function waitKey(listener) {
+  waiting = listener;
+  return () => { if (waiting === listener) waiting = null; };
+}
+
 export function useKeys() {
   useEffect(() => {
     const hint = (on) => document.body.classList.toggle('alt', on);
     // 선택 목록은 Alt+글자도 목록에서 글자 찾기로 가져간다. 단축키가 먼저 듣는다
     const onCombo = (event) => {
+      if (waiting) { waiting(event); return; }
       const combo = !inDialog() && comboOf(event);
       const action = combo && actionFor(combo, current().state?.settings.shortcuts);
       if (!action) return;

@@ -4,9 +4,11 @@ import { pipeline } from 'node:stream';
 import * as control from '../core/control.js';
 import { addProject, removeProject, restoreProject, setProject } from '../core/projects.js';
 import { decide } from '../core/approvals.js';
-import { answerFromUser } from '../core/questions.js';
+import { tryNow } from '../core/limits.js';
+import { rerunStopped } from '../core/orders.js';
+import { answerFromUser, confirmUnverified } from '../core/questions.js';
 import { confirmCheck } from '../core/evidence.js';
-import { applyUndo, previewUndo, revertUndo } from '../core/undo.js';
+import { applyUndo, previewUndo, revertUndo, undoDiff } from '../core/undo.js';
 import { landedUndo } from '../core/landed.js';
 import { copiesView, removeCopy, setCopies } from '../core/workcopies.js';
 import { addTool, setTool } from '../core/tools.js';
@@ -15,12 +17,14 @@ import { saveSettings } from '../core/settings.js';
 import { changesView, fileDiff } from '../core/diff.js';
 import { SHOWN, assignmentDetail, issueView, listIssues, logView, stateView } from '../core/view.js';
 import { trainsView } from '../core/trains.js';
-import { decideMemories,profileView } from '../core/memory.js';
+import { decideMemories } from '../core/memory.js';
+import { editMemory, profilesView, removeAgent, removeMemory, removedView, restoreAgent, restoreMemory } from '../core/profile-edit.js';
 import { decideTidy } from '../core/tidy.js';
 import { cleanUp, cleanupView } from '../core/cleanup.js';
 import { usageView } from '../core/usage.js';
+import { budgetView, setBudget } from '../core/budget.js';
 import { checkLink, linkView, resendCloud, saveLink } from '../core/cloud.js';
-import { listFolders, readMarkdown } from '../files/browse.js';
+import { listFolders, readImage, readMarkdown } from '../files/browse.js';
 import { HttpError } from './http.js';
 
 const SENDS_MS = 30 * 24 * 60 * 60_000; // 다시 보낸 것을 알아보는 동안
@@ -47,8 +51,14 @@ export function uiRoutes(hub, system) {
     if (!hub.store.get(table, Number(params[0]))) throw new HttpError(404, '없는 번호입니다');
     return Number(params[0]);
   };
-  const [anyProject, agent, anyIssue, assignment] = ['projects', 'agents', 'issues', 'assignments'].map(known);
+  const [anyProject, anyAgent, anyIssue, assignment] = ['projects', 'agents', 'issues', 'assignments'].map(known);
   const project = (params) => { const id = anyProject(params); if (hub.store.get('projects', id).removed_at) throw new HttpError(404, '제거한 프로젝트입니다'); return id; };
+  const shown = (table, id) => { if (!hub.store.one(`SELECT id FROM ${table} WHERE id = ? AND ${SHOWN}`, id)) throw new HttpError(404, '제거한 프로젝트의 것입니다. 프로젝트를 먼저 다시 추가해 주세요'); return id; };
+  const agent = (params) => {
+    const id = shown('agents', anyAgent(params));
+    if (hub.store.get('agents', id).removed_at) throw new HttpError(404, '지운 담당입니다. 먼저 되돌려 주세요');
+    return id;
+  };
   const issue = (params) => {
     const id = anyIssue(params);
     if (!hub.store.one(`SELECT id FROM issues WHERE id = ? AND ${SHOWN}`, id)) throw new HttpError(404, '제거한 프로젝트의 문제입니다. 프로젝트를 다시 추가하면 열 수 있습니다');
@@ -76,14 +86,29 @@ export function uiRoutes(hub, system) {
     get(/^\/api\/projects\/(\d+)\/cloud\/check$/, ({ params }) => checkLink(hub, project(params))),
     post(/^\/api\/projects\/(\d+)\/agents$/, ({ params, body }) => ({ id: control.addAgent(hub, project(params), body) })),
     post(/^\/api\/agents\/(\d+)\/model$/, ({ params, body }) => done(control.setAgentModel(hub, agent(params), body.model))),
-    get(/^\/api\/profiles$/, () => hub.store.all(`SELECT * FROM agents WHERE ${SHOWN} ORDER BY project_id, id`).map((item) => profileView(hub, item))),
+    post(/^\/api\/agents\/(\d+)$/, ({ params, body }) => { control.editAgent(hub, agent(params), { name: String(body.name ?? '') }); return { ok: true }; }),
+    post(/^\/api\/agents\/(\d+)\/remove$/, ({ params }) => done(removeAgent(hub, agent(params)))),
+    post(/^\/api\/agents\/(\d+)\/restore$/, ({ params }) => restoreAgent(hub, shown('agents', anyAgent(params)))),
+    get(/^\/api\/profiles$/, () => profilesView(hub)),
+    get(/^\/api\/profiles\/removed$/, () => removedView(hub)),
+    post(/^\/api\/profiles\/removed\/(\d+)\/restore$/, ({ params }) => restoreMemory(hub, shown('forgotten', known('forgotten')(params)))),
+    post(/^\/api\/profiles\/(\d+)\/memories\/(\w+)$/, ({ params, body }) => editMemory(hub, agent(params), params[1], { text: body.text, all: body.all === true })),
+    post(/^\/api\/profiles\/(\d+)\/memories\/(\w+)\/remove$/, ({ params, body }) => removeMemory(hub, agent(params), params[1], { all: body.all === true })),
     post(/^\/api\/issues\/(\d+)\/memories$/, ({ params, body }) => decideMemories(hub, issue(params), body)),
-    post(/^\/api\/tidies\/(\d+)$/, ({ params, body }) => done(decideTidy(hub, known('tidies')(params), body.approve === true))),
+    post(/^\/api\/tidies\/(\d+)$/, ({ params, body }) => done(decideTidy(hub, known('tidies')(params), body.approve === true, body.changes))),
     get(/^\/api\/cleanup$/, () => cleanupView(hub)),
     post(/^\/api\/cleanup$/, ({ body }) => cleanUp(hub, body.issues)),
-    get(/^\/api\/usage$/, ({ query }) => usageView(hub, query.get('unit'))),
+    get(/^\/api\/usage$/, ({ query }) => usageView(hub, query.get('unit'), { before: query.get('before'), split: query.get('split') })),
+    get(/^\/api\/usage\/budget$/, () => budgetView(hub)),
+    post(/^\/api\/usage\/budget$/, ({ body }) => setBudget(hub, body)),
     get(/^\/api\/folders$/, ({ query }) => listFolders(query.get('path'))),
     get(/^\/api\/md$/, ({ query }) => readMarkdown(hub, { projectId: number(query, 'project'), file: query.get('path') })),
+    get(/^\/api\/md\/image$/, async ({ query, response }) => {
+      const { mime, data } = await readImage(hub, { projectId: number(query, 'project'), file: query.get('path') });
+      // svg 를 주소로 바로 열어도 스크립트가 돌지 않게 하고, 원본을 고치면 새 그림이 보이도록 저장해 두지 않는다
+      response.writeHead(200, { 'content-type': mime, 'content-length': data.length, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'no-store', 'content-disposition': 'inline' });
+      response.end(data);
+    }),
 
     get(/^\/api\/issues$/, ({ query }) => listIssues(hub, { projectId: number(query, 'project') || null, search: query.get('q'), offset: number(query, 'offset') })),
     post(/^\/api\/issues$/, ({ body }) => once(hub, 'issues', body.sendId, () => ({ id: control.createIssue(hub, body) }))),
@@ -92,6 +117,7 @@ export function uiRoutes(hub, system) {
     post(/^\/api\/issues\/(\d+)\/cloud\/resend$/, ({ params }) => done(resendCloud(hub, issue(params)))),
     post(/^\/api\/issues\/(\d+)\/answers$/, ({ params, body }) => ({ count: answerFromUser(hub, issue(params), body.answers) })),
     post(/^\/api\/issues\/(\d+)\/models$/, ({ params, body }) => done(control.setIssueModels(hub, issue(params), body.models))),
+    post(/^\/api\/issues\/(\d+)\/switch-model$/, ({ params, body }) => control.switchModel(hub, issue(params), body)),
     post(/^\/api\/issues\/(\d+)\/hold$/, ({ params, body }) => done(control.hold(hub, issue(params), body.held === true))),
     post(/^\/api\/issues\/(\d+)\/stop$/, ({ params }) => ({ stopped: control.stopIssue(hub, issue(params)) })),
     post(/^\/api\/issues\/(\d+)\/complete$/, ({ params }) => done(control.complete(hub, issue(params)))),
@@ -104,12 +130,17 @@ export function uiRoutes(hub, system) {
     get(/^\/api\/assignments\/(\d+)\/log$/, ({ params }) => logView(hub, { assignmentId: assignment(params) })),
     post(/^\/api\/assignments\/(\d+)\/stop$/, ({ params }) => ({ stopped: control.stop(hub, assignment(params)) })),
     post(/^\/api\/assignments\/(\d+)\/retry$/, ({ params }) => done(control.retry(hub, assignment(params)))),
+    post(/^\/api\/assignments\/(\d+)\/rerun$/, ({ params, body }) => done(rerunStopped(hub, assignment(params), body.messageId))),
+    post(/^\/api\/assignments\/(\d+)\/probe$/, ({ params }) => tryNow(hub, assignment(params))),
     post(/^\/api\/assignments\/(\d+)\/keep$/, ({ params }) => done(control.keepStall(hub, assignment(params)))),
+    post(/^\/api\/assignments\/(\d+)\/steer$/, ({ params, body }) => { const id = assignment(params); return once(hub, `assignments/${id}/steer`, body.sendId, () => done(control.steer(hub, id, body))); }),
 
     post(/^\/api\/approvals\/(\d+)$/, ({ params, body }) => { decide(hub, known('approvals')(params), { ...body, approve: body.approve === true }); return { ok: true }; }),
     post(/^\/api\/reports\/(\d+)\/confirm$/, ({ params, body }) => done(hub.store.tx(() => confirmCheck(hub, known('reports')(params), body.checkId)))),
+    post(/^\/api\/reports\/(\d+)\/confirm-unverified$/, ({ params, body }) => done(confirmUnverified(hub, known('reports')(params), body.tag))),
 
     post(/^\/api\/undo\/preview$/, async ({ body }) => previewUndo(hub, body, await landedUndo(hub, body))),
+    post(/^\/api\/undo\/preview\/diff$/, ({ body }) => undoDiff(hub, body)),
     post(/^\/api\/undo$/, async ({ body }) => applyUndo(hub, body, await landedUndo(hub, body))),
     post(/^\/api\/undo\/(\d+)\/revert$/, ({ params }) => done(revertUndo(hub, known('undos')(params)))),
 

@@ -1,19 +1,19 @@
 // 순환선(홈과 순환선 화면이 함께 쓴다): 프로젝트마다 고리 하나를 두고 담당을 기차로 보인다. 일하는 기차는 고리를 돌고, 멈춘 기차는 서서 까닭을 보인다.
 // 레일과 기차는 캔버스에(trains/look.js), 이름과 하는 일은 진짜 단추로 그린다. 기차의 자리는 trains/yard.js 가 정한다.
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { isTouch } from './narrow.js';
 import { Since, Top } from './parts.jsx';
 import { go, issuePath } from './route.js';
 import { useHub, useTrains } from './store.js';
-import { ICON, drawGround, drawTrains, forgetWidths, themeNow, trainAt, unitsOf } from './trains/look.js';
+import { ICON, drawGround, drawTrains, themeNow, trainAt, unitsOf } from './trains/look.js';
+import { makeLoop } from './trains/loop.js';
 import { modelOf } from './trains/model.js';
 import { clamp, columnsOf, planOf } from './trains/rail.js';
 import { Yard } from './trains/yard.js';
 
 const BETWEEN = 14;
 const [LEAST, WIDEST] = [500, 860]; // 고리 하나의 폭. 이만큼은 돼야 선로를 두 줄로 놓는다
-const LOOK_MS = 150; // 멈춰 있는 마우스 밑으로 기차가 지나가는지 보는 사이
 const MOVED = 10;
 const LONG_MS = 450; // 길게 누른 것은 설명을 보려는 것이다(narrow.js 의 useHints)
 
@@ -25,8 +25,7 @@ const Sign = ({ st }) => <svg className="sign" viewBox="0 0 14 14" aria-hidden="
 const Task = ({ task }) => <><Sign st={task.st} /><b>{task.label}</b><span>{task.detail}<Since at={task.since} /></span></>;
 
 // ── 안내판의 한 자리 ── 이름을 누르면 지금 볼 만한 일의 대화로, 일을 누르면 그 일의 대화로 간다
-function Row({ row, spot, going, isOpen }) {
-  const { train } = row;
+function Row({ train, spot, going, isOpen }) {
   const { key, name, tasks, shown, more, need } = train;
   const rest = tasks.length ? '' : going ? '차고로 가는 중' : '쉬는 중';
   return (
@@ -38,20 +37,17 @@ function Row({ row, spot, going, isOpen }) {
   );
 }
 
-function YardView({ item, cells, going, open }) {
-  const { yard, plan, place } = item;
-  const spots = new Map(plan.rows.map((row) => [row.key, row]));
-  const [box, under, over] = [useRef(null), useRef(null), useRef(null)];
-  useLayoutEffect(() => { Object.assign(cells.get(yard.id), { box: box.current, under: under.current, over: over.current }); }, [cells, yard.id]);
+function YardView({ item: { yard, plan, place, kept }, going, open }) {
+  const keep = (name) => (element) => { kept[name] = element; };
   return (
-    <section ref={box} className={`yard${plan.w < LEAST ? ' slim' : ''}`} data-yard={yard.id} aria-label={`${yard.name}의 기차`} style={{ left: place.x, top: place.y, width: plan.w, height: plan.h }}>
-      <canvas ref={under} aria-hidden="true" />
+    <section ref={keep('box')} className={`yard${plan.w < LEAST ? ' slim' : ''}`} data-yard={yard.id} aria-label={`${yard.name}의 기차`} style={{ left: place.x, top: place.y, width: plan.w, height: plan.h }}>
+      <canvas ref={keep('under')} aria-hidden="true" />
       <header>
         <div><h2 title={yard.name}>{yard.name}</h2><span>담당 {yard.crew}명</span></div>
         <ul aria-label="상태마다 기차 수">{yard.tally.map(({ st, count, word, hint }) => <li key={st} className={`st-${st}`} title={hint}><Sign st={st} /><span className="hidden-word">{word}</span> {count}</li>)}</ul>
       </header>
-      {item.rows.map((row) => <Row key={row.key} row={row} spot={spots.get(row.key)} going={going.includes(row.key)} isOpen={open.has(row.key)} />)}
-      <canvas ref={over} aria-hidden="true" />
+      {yard.trains.map((train, i) => <Row key={train.key} train={train} spot={plan.rows[i]} going={going.split('\n').includes(train.key)} isOpen={open.has(train.key)} />)}
+      <canvas ref={keep('over')} aria-hidden="true" />
     </section>
   );
 }
@@ -80,10 +76,10 @@ function layOut(yards, width, cells, open) {
   const { longest } = columnsOf(w);
   const pitch = isTouch() ? 26 : 16;
   const items = yards.map((yard) => {
-    const kept = cells.get(yard.id) ?? {};
-    if (!kept.yard) { Object.assign(kept, { yard: new Yard(), sides: new Map() }); cells.set(yard.id, kept); }
-    const rows = yard.trains.map((train) => ({ key: train.key, train, lines: open.has(train.key) && train.more ? train.tasks.length + 1 : Math.max(1, train.shown.length + (train.more ? 1 : 0)), ...unitsOf(train, longest) }));
-    return { yard, rows, plan: planOf(rows.map(({ key, lines, len }) => ({ key, lines, len })), w, pitch, kept.sides), kept };
+    if (!cells.has(yard.id)) cells.set(yard.id, { yard: new Yard(), sides: new Map() });
+    const kept = cells.get(yard.id);
+    const rows = yard.trains.map((train) => ({ key: train.key, work: train.work, idle: !train.tasks.length, lines: Math.max(1, (open.has(train.key) ? train.tasks : train.shown).length + (train.more ? 1 : 0)), ...unitsOf(train, longest) }));
+    return { yard, rows, plan: planOf(rows, w, pitch, kept.sides), kept };
   });
   const tops = new Array(cols).fill(0);
   for (const { kept, plan } of items) if (kept.cols === cols) tops[kept.col] += plan.h + BETWEEN;
@@ -93,16 +89,20 @@ function layOut(yards, width, cells, open) {
   return { items, h: Math.max(...ends) - BETWEEN };
 }
 
-function paint(cell, clock, hot) {
-  const { yard, infos, box, under, over, color } = cell;
+// 고리 하나를 그린다. 움직이는 것이 보이면 true
+function paint(cell, trains, clock, hot) {
+  const { yard, box, under, over, color } = cell; const { ground } = yard;
+  if (!ground) return false;
   const { top, bottom } = box.getBoundingClientRect();
-  if (bottom < -40 || top > innerHeight + 40 || !yard.ground) return;
-  const { w, h } = yard.ground.plan; const scale = Math.min(2, devicePixelRatio || 1); const look = `${yard.turns} ${themeNow()} ${color}`;
-  const size = [Math.ceil(w * scale), Math.ceil(Math.max(h, yard.target.h) * scale)];
-  if (under.width !== size[0] || under.height !== size[1]) { for (const canvas of [under, over]) { [canvas.width, canvas.height] = size; Object.assign(canvas.style, { width: `${size[0] / scale}px`, height: `${size[1] / scale}px` }); } cell.look = null; }
-  const start = (canvas) => { const c = canvas.getContext('2d'); c.setTransform(scale, 0, 0, scale, 0, 0); c.clearRect(0, 0, size[0], size[1]); return c; };
-  if (cell.look !== look) { drawGround(start(under), yard.ground, color); cell.look = look; }
-  drawTrains(start(over), yard, infos, clock, hot);
+  if (bottom < -40 || top > innerHeight + 40) return false;
+  const scale = Math.min(2, devicePixelRatio || 1); const look = [ground, themeNow(), color, scale];
+  const [w, h] = [Math.ceil(ground.plan.w * scale), Math.ceil(Math.max(ground.plan.h, yard.target.h) * scale)];
+  const start = (canvas) => {
+    if (canvas.width !== w || canvas.height !== h) { Object.assign(canvas, { width: w, height: h }); Object.assign(canvas.style, { width: `${w / scale}px`, height: `${h / scale}px` }); }
+    const c = canvas.getContext('2d'); c.setTransform(scale, 0, 0, scale, 0, 0); c.clearRect(0, 0, w, h); return c;
+  };
+  if (look.some((item, i) => cell.look?.[i] !== item)) { drawGround(start(under), ground, color); cell.look = look; }
+  return drawTrains(start(over), yard, trains, clock, hot);
 }
 
 function Board({ model, isStill, isHome }) {
@@ -116,126 +116,104 @@ function Board({ model, isStill, isHome }) {
   const live = useRef({}); // 화면을 다시 그리지 않고 움직임과 누르기가 보는 지금 값
   const plan = useMemo(() => (width ? layOut(model.yards, width, cells, open) : null), [model, width, cells, open, fonts]);
 
-  useLayoutEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
-    watch.observe(stage.current);
-    return () => watch.disconnect();
-  }, []);
-  useEffect(() => {
-    const again = () => { forgetWidths(); setFonts((count) => count + 1); };
-    document.fonts.addEventListener('loadingdone', again);
-    return () => document.fonts.removeEventListener('loadingdone', again);
-  }, []);
-
   // 새 자료를 움직임에 넘긴다
   useLayoutEffect(() => {
-    Object.assign(live.current, { model, isStill });
+    const { loop, eye } = Object.assign(live.current, { model, isStill });
     if (!plan) return;
+    loop.catchUp();
     for (const id of cells.keys()) if (!model.yards.some((yard) => yard.id === id)) cells.delete(id);
-    for (const { yard, rows, plan: shape } of plan.items) {
-      const cell = cells.get(yard.id);
-      Object.assign(cell, { color: yard.color, infos: new Map(yard.trains.map((train) => [train.key, { ...train, color: yard.color }])) });
-      cell.yard.sync(rows.map(({ key, train, units, len }) => ({ key, units, len, work: train.work, idle: !train.tasks.length })), shape, isStill);
+    for (const { yard, rows, plan: shape, kept } of plan.items) {
+      kept.color = yard.color;
+      kept.yard.sync(rows, shape, isStill);
+      eye.observe(kept.box);
     }
-    live.current.poke?.();
+    loop.poke();
   }, [plan, model, isStill, cells]);
 
   // 마우스 밑의 기차나 안내판
   const under = useCallback((x, y, margin) => {
-    const target = document.elementFromPoint(x, y);
-    const box = target?.closest?.('[data-yard]');
+    const target = document.elementFromPoint(x, y); const box = target?.closest('[data-yard]');
     if (!box) return null;
-    const cell = [...cells.values()].find((item) => item.box === box);
     const { left, top } = box.getBoundingClientRect();
-    const hit = cell?.yard.ground && trainAt(cell.yard, x - left, y - top, target.closest('button') ? 0 : margin);
-    if (hit) return { ...hit, isRow: false };
+    const hit = trainAt(cells.get(Number(box.dataset.yard)).yard, x - left, y - top, target.closest('button') ? 0 : margin);
     const key = target.closest('[data-key]')?.dataset.key;
-    return key ? { key, isRow: true } : null;
+    return hit || (key ? { key, isRow: true } : null);
   }, [cells]);
   const look = useCallback(() => {
     if (!stage.current) return; // 대화로 넘어가는 중이다
     const now = live.current; const hot = now.mouse ? under(now.mouse.x, now.mouse.y, 3) : null;
-    const isSame = hot?.key === now.hot?.key && hot?.isRow === now.hot?.isRow;
+    const isSame = hot?.key === now.hot?.key && hot?.isRow === now.hot?.isRow; const isTrain = hot && !hot.isRow;
     now.hot = hot;
-    stage.current.style.cursor = hot && !hot.isRow && now.model.trains.get(hot.key)?.go ? 'pointer' : '';
-    if (!isSame || (hot && !hot.isRow && now.hasMoved)) tip.current?.show(hot && !hot.isRow ? { key: hot.key, ...now.mouse } : null);
+    stage.current.style.cursor = isTrain && now.model.trains.get(hot.key)?.go ? 'pointer' : '';
+    if (!isSame || (isTrain && now.hasMoved)) tip.current?.show(isTrain ? { key: hot.key, ...now.mouse } : null);
     now.hasMoved = false;
-    if (!isSame) now.poke?.();
+    if (!isSame) now.loop?.poke();
   }, [under]);
 
-  // 달리기. 화면을 닫으면 함께 멈춘다
-  useEffect(() => {
-    const now = live.current; let [frame, before, clock, looked, away] = [0, performance.now(), 0, 0, false];
-    const tick = (time) => {
-      frame = 0;
-      // 다른 탭에 있던 동안은 그림이 멈춘다. 돌아오면 그사이 일어난 일을 몇 초만큼 이어서 계산한다
-      const seconds = Math.min(away ? 8 : 0.05, Math.max(0, (time - before) / 1000)); before = time; away = false; clock += seconds;
-      for (const cell of cells.values()) { cell.yard.step(seconds); paint(cell, now.isStill ? 1.2 : clock, now.hot); }
-      if (time - looked > LOOK_MS) {
-        looked = time; look();
-        setGoing([...cells.values()].flatMap(({ yard }) => [...yard.trains.values()].filter((train) => train.idle && train.mode !== 'home').map((train) => train.key)).join(' '));
-      }
-      if (!now.isStill) poke();
-    };
-    // 한 번에 하나만 걸어 둔다. 겹치면 계산이 두 벌로 돌고 화면을 닫아도 남는다
-    const poke = () => { frame ||= requestAnimationFrame(tick); };
-    now.poke = poke;
-    poke();
-    const onShow = () => { if (document.hidden) away = true; };
-    document.addEventListener('visibilitychange', onShow);
-    addEventListener('scroll', poke, true); // 움직임 줄이기에서는 새로 보이는 고리를 그때 그린다
-    return () => { cancelAnimationFrame(frame); now.poke = null; document.removeEventListener('visibilitychange', onShow); removeEventListener('scroll', poke, true); };
+  // 달리기와 지켜보기. 쉬는 동안 보이는 것이 달라질 수 있으면(스크롤, 창의 크기, 위의 것이 줄어 고리가 보이게 됨, 테마) 깨운다. 화면을 닫으면 함께 멈춘다
+  useLayoutEffect(() => {
+    const now = live.current; const off = new AbortController(); const { signal } = off; let clock = 0;
+    const loop = makeLoop({
+      step: (seconds) => { clock += seconds; for (const { yard } of cells.values()) yard.step(seconds); },
+      paint: () => [...cells.values()].map((cell) => paint(cell, now.model.trains, now.isStill ? 1.2 : clock, now.hot)).some(Boolean),
+      look() { look(); setGoing([...cells.values()].flatMap(({ yard }) => yard.list.filter((train) => train.idle && train.mode !== 'home').map((train) => train.key)).join('\n')); },
+    });
+    const eye = new IntersectionObserver(loop.poke); const theme = new MutationObserver(loop.poke); const size = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    theme.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    size.observe(stage.current);
+    Object.assign(now, { loop, eye });
+    addEventListener('scroll', loop.poke, { capture: true, signal });
+    addEventListener('resize', loop.poke, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) loop.leave(); }, { signal });
+    document.fonts.addEventListener('loadingdone', () => { setFonts((count) => count + 1); }, { signal });
+    return () => { now.loop = null; loop.stop(); for (const watch of [eye, theme, size]) watch.disconnect(); off.abort(); };
   }, [cells, look]);
 
   // ── 누르기 ── 누르는 사이 기차가 지나가고 단추의 자리가 바뀔 수 있어, 누른 순간의 것을 기억했다가 떼면 연다
   const toggle = (key) => setOpen((old) => { const next = new Set(old); if (!next.delete(key)) next.add(key); return next; });
   const runOf = (element) => { const button = element.closest('[data-go], [data-open]'); if (!button) return null; const { go: issue, open: key } = button.dataset; return key ? () => toggle(key) : () => go(issuePath(issue)); };
   const onPointerDown = (event) => {
-    live.current.press = null;
     if (event.button !== 0 || !event.isPrimary) return;
-    const hit = under(event.clientX, event.clientY, event.pointerType === 'touch' ? 10 : 3);
-    const issue = hit && !hit.isRow ? hit.task?.issueId ?? live.current.model.trains.get(hit.key)?.go : null;
-    live.current.press = { x: event.clientX, y: event.clientY, at: event.timeStamp, run: issue ? () => go(issuePath(issue)) : runOf(event.target) };
+    const { clientX: x, clientY: y, timeStamp, target } = event; const isTouched = event.pointerType === 'touch';
+    const hit = under(x, y, isTouched ? 10 : 3); const issue = hit && !hit.isRow ? hit.task?.issueId ?? live.current.model.trains.get(hit.key)?.go : null;
+    live.current.press = { x, y, until: isTouched ? timeStamp + LONG_MS : Infinity, run: issue ? () => go(issuePath(issue)) : runOf(target) };
   };
+  const release = () => { const { press } = live.current; live.current.press = null; press?.run?.(); };
+  // 바로 옮기면 뒤따르는 click 이 새 화면의 단추를 누를 수 있어 click 에서 연다. 누르는 사이 단추가 없어지면 click 이 오지 않으므로 잠시 뒤에 연다
   const onPointerUp = (event) => {
-    const { press } = live.current; live.current.press = null;
-    if (!press?.run || Math.hypot(event.clientX - press.x, event.clientY - press.y) > MOVED || (event.pointerType === 'touch' && event.timeStamp - press.at > LONG_MS)) return;
-    // 바로 옮기면 뒤따르는 click 이 새 화면의 단추를 누를 수 있어 그다음에 한다
-    let timer = null;
-    const run = () => { clearTimeout(timer); removeEventListener('click', run, true); press.run(); };
-    addEventListener('click', run, true);
-    timer = setTimeout(run, 80);
+    const { press } = live.current;
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= MOVED && event.timeStamp <= press.until) setTimeout(release, 80); else live.current.press = null;
   };
-  const onClick = (event) => { if (event.detail === 0) runOf(event.target)?.(); }; // 키보드로 누른 것
+  const onClick = (event) => { if (event.detail) release(); else runOf(event.target)?.(); }; // detail 이 0 이면 키보드로 누른 것
   const onPointerMove = (event) => { if (event.pointerType !== 'mouse') return; Object.assign(live.current, { mouse: { x: event.clientX, y: event.clientY }, hasMoved: true }); look(); };
   const onPointerLeave = () => { live.current.mouse = null; look(); };
 
   // ── 키보드 초점 ── 초점이 있던 단추가 없어지면 옆의 것으로 옮긴다
-  const focused = useRef(null);
-  const chips = useRef(null);
-  const onFocus = (event) => { const { focus, chip } = event.target.dataset; focused.current = focus ? { focus, chip, key: event.target.closest('[data-key]')?.dataset.key, index: [...(event.target.parentElement?.children ?? [])].indexOf(event.target) } : null; };
+  const focused = useRef(null); // { id, key: 안내판의 단추면 그 기차, index: 몇 번째 단추인지 }
+  const focusables = () => [...stage.current.parentElement.querySelectorAll('[data-focus]')];
+  const onFocus = ({ target }) => { const id = target.dataset.focus; focused.current = id ? { id, key: target.closest('[data-key]')?.dataset.key, index: focusables().indexOf(target) } : null; };
   const onBlur = (event) => { if (event.relatedTarget) focused.current = null; };
   useLayoutEffect(() => {
-    const was = focused.current; const all = stage.current.parentElement;
-    if (!was) return;
-    const find = (id) => [...all.querySelectorAll('[data-focus]')].find((element) => element.dataset.focus === id);
-    const same = find(was.focus);
-    if (same) { was.index = [...same.parentElement.children].indexOf(same); return; }
+    const was = focused.current; if (!was) return;
+    const all = focusables(); const find = (id) => all.findIndex((element) => element.dataset.focus === id);
+    const same = find(was.id);
+    if (same >= 0) { was.index = same; return; }
     if (document.activeElement && document.activeElement !== document.body) return;
-    const next = was.chip ? chips.current?.children[Math.min(was.index, chips.current.children.length - 1)] : find(`name:${was.key}`);
-    (next ?? all.closest('.body')).focus({ preventScroll: true });
+    const chips = all.filter((element) => !element.closest('[data-key]')); // '내가 볼 기차' 의 단추. 모두 안내판보다 앞에 있다
+    const next = was.key ? all[find(`name:${was.key}`)] : chips[was.index] ?? chips.at(-1);
+    (next ?? stage.current.closest('.body')).focus({ preventScroll: true });
   }, [model, open]);
 
   const { needs, yards } = model;
   return (
-    <div className="trains" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => { live.current.press = null; }} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} onClick={onClick} onFocus={onFocus} onBlur={onBlur}>
+    <div className="trains" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave} onClick={onClick} onFocus={onFocus} onBlur={onBlur}>
       {/* 홈에는 바로 위의 '내가 답할 것' 에 같은 일이 모두 있다 */}
       {!isHome && <div className="train-needs" role="group" aria-label="내가 볼 기차">
         {needs.length > 0 ? <b>내가 볼 기차 {needs.length}</b> : <span className="quiet">{yards.length ? '지금 내가 볼 기차가 없습니다' : ''}</span>}
-        <div ref={chips}>{needs.map((task) => <button key={task.id} type="button" className={`st-${task.st}`} data-go={task.issueId} data-focus={`chip:${task.id}`} data-chip="1" title={`${task.label} · ${task.detail}\n#${task.issueId} ${task.issue}`}><Sign st={task.st} /><b>{task.label}</b><span>{task.project} · {task.name}</span></button>)}</div>
+        <div>{needs.map((task) => <button key={task.id} type="button" className={`st-${task.st}`} data-go={task.issueId} data-focus={`chip:${task.id}`} title={`${task.label} · ${task.detail}\n#${task.issueId} ${task.issue}`}><Sign st={task.st} /><b>{task.label}</b><span>{task.project} · {task.name}</span></button>)}</div>
       </div>}
       <div ref={stage} className={`yards${isStill ? ' still' : ''}`} style={{ height: plan && yards.length ? plan.h : 0 }}>
-        {plan?.items.map((item) => <YardView key={item.yard.id} item={item} cells={cells} going={going} open={open} />)}
+        {plan?.items.map((item) => <YardView key={item.yard.id} item={item} going={going} open={open} />)}
       </div>
       <Tip ref={tip} model={model} />
     </div>

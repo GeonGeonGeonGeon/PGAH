@@ -11,6 +11,7 @@ import { listFolders, readMarkdown } from '../server/files/browse.js';
 
 const folder = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), '허브 파일 시험 ')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
 const from = (data) => Readable.from([Buffer.from(data)]);
+const WINDOWS_ONLY = { skip: process.platform !== 'win32' && '드라이브 문자와 \\ 로 적은 경로는 윈도우에만 있다' };
 
 // 문서 시험에 쓸 작은 zip 을 만든다
 function zip(entries) {
@@ -80,7 +81,7 @@ test('엑셀·워드·파워포인트를 글과 그림으로 푼다', async (t) 
   assert.match(broken.error, /zip 형식이 아님/);
 });
 
-test('md 는 등록한 프로젝트 안의 것만, 부를 때마다 원본에서 읽는다', (t) => {
+test('md 는 등록한 프로젝트 안의 것만, 부를 때마다 원본에서 읽는다', async (t) => {
   const base = folder(t);
   const root = path.join(base, '앱');
   fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
@@ -89,7 +90,8 @@ test('md 는 등록한 프로젝트 안의 것만, 부를 때마다 원본에서
   fs.writeFileSync(path.join(base, '밖.md'), '# 밖');
   const hub = { store: { all: () => [{ id: 1, name: '앱', path: root }] } };
   const read = (file, projectId = 1) => readMarkdown(hub, { projectId, file });
-  assert.deepEqual([read('docs/login.md').text, read('docs\\login.md').path], ['# 처음', 'docs/login.md']);
+  assert.deepEqual([read('docs/login.md').text, read('docs/login.md').path], ['# 처음', 'docs/login.md']);
+  await t.test('\\ 로 적은 경로', WINDOWS_ONLY, () => assert.equal(read('docs\\login.md').path, 'docs/login.md'));
   fs.writeFileSync(path.join(root, 'docs', 'login.md'), '# 고침');
   assert.equal(read(path.join(root, 'docs', 'login.md'), 0).text, '# 고침', '절대 경로는 어느 프로젝트 것인지 찾는다');
   assert.throws(() => read('../밖.md'), /등록한 프로젝트 폴더 안의 md 만/);
@@ -101,12 +103,13 @@ test('md 는 등록한 프로젝트 안의 것만, 부를 때마다 원본에서
   assert.throws(() => read('바깥/밖.md'), /등록한 프로젝트 폴더 안의 md 만/);
 });
 
-test('폴더 고르기는 하위 폴더 이름만 보여준다', (t) => {
+test('폴더 고르기는 하위 폴더 이름만 보여준다', async (t) => {
   const base = folder(t);
   for (const name of ['나 폴더', '가 폴더', '.git', 'node_modules']) fs.mkdirSync(path.join(base, name));
   fs.writeFileSync(path.join(base, '파일.txt'), '');
   assert.deepEqual(listFolders(base).folders.map((item) => item.name), ['가 폴더', '나 폴더']);
   assert.equal(listFolders(base).parent, path.dirname(base));
-  assert.ok(listFolders('').folders.some((item) => /^C:/i.test(item.path)));
+  assert.ok(listFolders('').folders.some((item) => item.path === os.homedir()));
+  await t.test('드라이브', WINDOWS_ONLY, () => assert.ok(listFolders('').folders.some((item) => /^C:/i.test(item.path))));
   assert.throws(() => listFolders(path.join(base, '없음')), /열 수 없는 폴더/);
 });

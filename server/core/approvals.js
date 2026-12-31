@@ -20,12 +20,14 @@ export function withdraw(hub, assignmentId, kinds) {
 const PLAN_KINDS = ['plan', 'split'];
 // 이 문제에서 이미 시작한 계획들. 최근 것부터. 승인을 기다리거나 거절당하거나 거둔 계획은 들지 않는다
 export const startedPlans = (hub, issueId) => hub.store.all(`SELECT * FROM approvals WHERE issue_id = ? AND kind IN (${PLAN_KINDS.map((kind) => `'${kind}'`).join(',')}) AND status IN ('approved', 'auto') ORDER BY decided_at DESC, id DESC`, issueId);
-export const manyLeads =(list) => new Set(list.map((item) => item.to ?? item.name)).size > 1;
+// 파일을 고치는 담당이 여럿인가. 읽기만 하는 조사는 단계의 담당 수에 세지 않는다. 새로 맡길 배정(readOnly)과 있던 배정(read_only)을 함께 받는다
+export const writesOf = (list) => list.filter((item) => !(item.readOnly ?? item.read_only));
+export const manyLeads = (list) => new Set(writesOf(list).map((item) => item.to ?? item.name)).size > 1;
 
-// 계획의 단계와 경로를 카드에 적는다. 앞의 일이 아직 돌고 있으면 그 경로도 남겨, 덧붙이는 배정이 막히지 않게 한다
+// 계획의 단계와 경로를 카드에 적는다. 파일을 고치는 앞의 일이 아직 돌고 있으면 그 경로도 남겨, 덧붙이는 배정이 막히지 않게 한다
 function applyPlan(hub, { id, kind, issue_id: issueId, assignment_id: by, body }, auto) {
   const issue = hub.store.get('issues', issueId);
-  const busy = kind === 'plan' ? childrenOf(hub, by).filter((item) => item.role === 'lead' && isActive(item)) : [];
+  const busy = kind === 'plan' ? writesOf(childrenOf(hub, by).filter((item) => item.role === 'lead' && isActive(item))) : [];
   const before = busy.length ? issue.plan : null;
   const level = busy.length && (issue.level === 'L3' || manyLeads([...busy, ...body.assignments])) ? 'L3' : body.level;
   const paths = [...new Set([...body.paths, ...(before?.paths ?? []), ...busy.flatMap((item) => item.paths)])];

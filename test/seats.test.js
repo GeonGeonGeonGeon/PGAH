@@ -89,8 +89,8 @@ test('서로 상대의 파일을 고치려 하면 뒤에 막힌 쪽이 물러나
   const { h, root, ids: [a, b] } = given();
   h.take(a, X); h.take(b, Y);
   h.sleep(a, Y);
-  h.blocked(b, X, /서로 기다리면 둘 다 멈춥니다[\s\S]*result: partial/);
-  finish(h, b, { result: 'partial' });
+  h.blocked(b, X, /서로 기다리면 둘 다 멈춥니다[\s\S]*result: partial, cause: file/);
+  finish(h, b, { result: 'partial', cause: 'file' });
   assert.equal(h.status(a), 'running');
   h.take(a, Y); finish(h, a);
   h.ok(root, 'send_back', { id: b, reason: 'x 를 마저' });
@@ -108,7 +108,7 @@ test('자는 동안 생긴 고리도 풀린다: 셋이 돌아가며 기다리면
   h.end(a); h.end(b); h.end(c);
   assert.deepEqual([a, b, c].map(h.status), ['queued', 'queued', 'running']);
   assert.match(h.prompt(c), /\[서로 기다림\][\s\S]*src\/x\.js[\s\S]*result: partial/);
-  finish(h, c, { result: 'partial' });
+  finish(h, c, { result: 'partial', cause: 'file' });
   assert.deepEqual([a, b].map(h.status), ['queued', 'running']);
   finish(h, b);
   assert.equal(h.status(a), 'running');
@@ -143,7 +143,7 @@ test('아무 순서로 섞어도 한 파일을 둘이 함께 쥐지 않고, 모�
       for (const one of owners) assert.ok(owners.every((other) => other.path !== one.path || other.id === one.id || parentOf(one.id) === other.id || parentOf(other.id) === one.id), `둘이 함께 쥠(${seed}): ${one.path}`);
       const undone = h.store.one("SELECT 1 AS x FROM assignments WHERE parent_id = ? AND status NOT IN ('accepted', 'failed', 'cancelled')", id);
       if (undone) { if (!pick(2)) h.end(id); continue; }
-      if (/result: partial/.test(reason) || /\[서로 기다림\]/.test(h.prompt(id))) { finish(h, id, { result: 'partial' }); left += 1; } else if (!planOf(id).length) finish(h, id);
+      if (/result: partial/.test(reason) || /\[서로 기다림\]/.test(h.prompt(id))) { finish(h, id, { result: 'partial', cause: 'file' }); left += 1; } else if (!planOf(id).length) finish(h, id);
       else if (!ok && planOf(id).length === 1) h.end(id);
     }
     assert.deepEqual(ids.map(h.status).filter((status) => status !== 'reported'), [], `남은 배정(${seed})`);
@@ -160,7 +160,7 @@ test('담당이 하위를 기다리고 그 하위가 다른 담당의 파일을 
   h.take(b, Y);
   h.sleep(worker, Y);
   h.blocked(b, X, /서로 기다리면 둘 다 멈춥니다/);
-  finish(h, b, { result: 'partial' });
+  finish(h, b, { result: 'partial', cause: 'file' });
   assert.equal(h.status(worker), 'running');
 });
 

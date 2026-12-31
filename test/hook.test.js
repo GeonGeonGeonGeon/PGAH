@@ -15,6 +15,7 @@ import { syntaxError } from '../server/runner/syntax.js';
 
 const RUNNER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'runner');
 const slash = (file) => file.replace(/\\/g, '/');
+const WINDOWS = process.platform === 'win32';
 
 function makeRun(t, shell) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), '허브 훅 시험 '));
@@ -30,7 +31,7 @@ function makeRun(t, shell) {
 }
 const NOISY = "for (let i = 1; i <= 700; i += 1) console.log(i === 300 ? 'Error: 여기서 틀림' : `ok ${i} 이상 없음`); process.exit(7);";
 
-test('Codex 의 PowerShell 명령을 감싸도 종료 코드와 한글이 그대로이고, 기록에는 원래 명령이 남는다', (t) => {
+test('Codex 의 PowerShell 명령을 감싸도 종료 코드와 한글이 그대로이고, 기록에는 원래 명령이 남는다', { skip: !WINDOWS && 'Codex 가 PowerShell 을 쓰는 것은 윈도우뿐이다. 리눅스의 셸은 linux.test.js 가 본다' }, (t) => {
   const { cwd, dir, hook } = makeRun(t, 'powershell');
   fs.writeFileSync(path.join(cwd, 'noisy.test.js'), NOISY);
   const command = "node noisy.test.js; echo '끝 \"따옴표\"'";
@@ -53,7 +54,7 @@ test('읽기 전용이라 전체를 못 남겨도 줄인 출력과 종료 코드
   const { cwd, dir } = makeRun(t, 'powershell');
   fs.writeFileSync(path.join(cwd, 'noisy.test.js'), NOISY);
   fs.writeFileSync(path.join(dir, 'output'), '폴더 자리에 있는 파일');
-  const done = spawnSync(process.execPath, [path.join(RUNNER, 'trim.js'), 'run', path.join(dir, 'output'), Buffer.from('node noisy.test.js').toString('base64')], { cwd, encoding: 'utf8', windowsHide: true });
+  const done = spawnSync(process.execPath, [path.join(RUNNER, 'trim.js'), 'run', path.join(dir, 'output'), Buffer.from('node noisy.test.js').toString('base64'), ...(WINDOWS ? [] : ['bash'])], { cwd, encoding: 'utf8', windowsHide: true });
   assert.equal(done.status, 7);
   assert.match(done.stdout, /앞·오류·끝만 보임 …/);
 });
@@ -136,20 +137,29 @@ const USUAL = {
   powershell: ['make -j4 test', 'gci scripts\\*.js | % { node --check $_ }', 'gci scripts\\*.js | % { $_.Name }', 'ls scripts\\pair.js | ? { $_.Length -gt 0 }', 'ls scripts\\pair.js | % { Get-Content $_ }', 'gci test\\hook.test.js | % { node --test $_.FullName }', 'foreach ($f in gci scripts\\*.js) { node --check $f }'],
 };
 
-test('$_ 로 앞 명령의 파일을 받거나 make -f - 처럼 넘겨받은 글로 돌리는 기기 등록 명령도 알아보고, 평소의 make 와 읽기는 둔다', () => {
-  for (const [shell, commands] of Object.entries(HANDED)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), true, `${shell}: ${command}`);
+// 모두 알아보는지. 리눅스에서 \ 는 경로가 아니므로, 그렇게 적은 PowerShell 명령은 따로 보아 건너뛴 까닭이 결과에 남게 한다
+const isWindowsPath = (command) => command.includes('\\');
+async function allPair(t, { bash, powershell }) {
+  const check = (shell, commands) => { for (const command of commands) assert.equal(runsPairing(command, HUB, shell), true, `${shell}: ${command}`); };
+  check('bash', bash);
+  check('powershell', powershell.filter((command) => !isWindowsPath(command)));
+  await t.test('\\ 로 적은 PowerShell 명령', { skip: !WINDOWS && '\\ 로 적은 경로는 윈도우의 것이다' }, () => check('powershell', powershell.filter(isWindowsPath)));
+}
+
+test('$_ 로 앞 명령의 파일을 받거나 make -f - 처럼 넘겨받은 글로 돌리는 기기 등록 명령도 알아보고, 평소의 make 와 읽기는 둔다', async (t) => {
+  await allPair(t, HANDED);
   for (const [shell, commands] of Object.entries(USUAL)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), false, `${shell}: ${command}`);
   for (const command of HANDED.bash.slice(0, 2)) assert.equal(runsPairing(command, os.tmpdir()), false, command);
 });
 
-test('awk·sed·git 처럼 보기만 하는 프로그램이 대신 돌리는 기기 등록 명령도 알아보고, 그것으로 읽고 찾는 것은 둔다', () => {
-  for (const [shell, commands] of Object.entries(LAUNCHED)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), true, `${shell}: ${command}`);
+test('awk·sed·git 처럼 보기만 하는 프로그램이 대신 돌리는 기기 등록 명령도 알아보고, 그것으로 읽고 찾는 것은 둔다', async (t) => {
+  await allPair(t, LAUNCHED);
   for (const [shell, commands] of Object.entries(READING)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), false, `${shell}: ${command}`);
   for (const command of LAUNCHED.bash.slice(0, 2)) assert.equal(runsPairing(command, os.tmpdir()), false, command);
 });
 
-test('기기 등록 명령은 어떻게 적어도 알아보고, 읽기·검색·문법 검사와 다른 파일은 둔다', () => {
-  for (const [shell, commands] of Object.entries(PAIRS)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), true, `${shell}: ${command}`);
+test('기기 등록 명령은 어떻게 적어도 알아보고, 읽기·검색·문법 검사와 다른 파일은 둔다', async (t) => {
+  await allPair(t, PAIRS);
   for (const [shell, commands] of Object.entries(LOOKING)) for (const command of commands) assert.equal(runsPairing(command, HUB, shell), false, `${shell}: ${command}`);
   // 다른 프로젝트에서도 허브의 것만 막는다
   assert.equal(runsPairing('node scripts/pair.js', os.tmpdir()), false);
@@ -157,7 +167,8 @@ test('기기 등록 명령은 어떻게 적어도 알아보고, 읽기·검색·
 });
 
 test('훅은 기기 등록 명령을 묻지 않고 거부하고, 읽고 고치는 것은 막지 않는다', (t) => {
-  for (const [shell, commands] of [['bash', [PAIRS.bash[0], 'env -u HUB_RUN_DIR node scripts/pair.js', 'cd scripts && node pair.js --off', ...LAUNCHED.bash.slice(0, 2), ...HANDED.bash.slice(0, 2)]], ['powershell', [PAIRS.powershell[0], '$env:HUB_RUN_DIR=$null; node scripts/pair.js', HANDED.powershell[0]]]]) {
+  const first = (commands) => commands.find((command) => WINDOWS || !isWindowsPath(command)); // 리눅스에서는 / 로 적은 것 가운데 처음 것
+  for (const [shell, commands] of [['bash', [PAIRS.bash[0], 'env -u HUB_RUN_DIR node scripts/pair.js', 'cd scripts && node pair.js --off', ...LAUNCHED.bash.slice(0, 2), ...HANDED.bash.slice(0, 2)]], ['powershell', [first(PAIRS.powershell), '$env:HUB_RUN_DIR=$null; node scripts/pair.js', first(HANDED.powershell)]]]) {
     const { dir, hook } = makeRun(t, shell);
     const file = path.join(dir, 'guard.json');
     fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), root: HUB }));

@@ -22,11 +22,16 @@ export function claudeCommand() {
   return inNpm('@anthropic-ai/claude-code/bin/claude.exe') ?? (fs.existsSync(local) ? local : 'claude');
 }
 
+// 실제로 도는 파일. 찾지 못하면 undefined
+export function claudeFile() {
+  const command = claudeCommand();
+  return command === 'claude' ? inPath() : command;
+}
+
 // 띄우는 Claude Code 를 설치한 방식에 맞는 올리는 명령(공식 문서). winget 것에 claude update 를 하면 올리지 않고 최신이라고만 답한다.
 // 방식을 모르면 문서가 두루 권하는 claude update 다. winget 이나 npm 명령은 Claude Code 를 하나 더 깔거나 실패할 수 있다
 export function claudeUpgrade() {
-  const command = claudeCommand();
-  const file = command === 'claude' ? inPath() : command;
+  const file = claudeFile();
   if (!file) return 'claude update';
   let real = file;
   try { real = fs.realpathSync(file); } catch { /* 링크를 못 읽으면 보이는 경로로만 본다 */ }
@@ -38,6 +43,14 @@ export function claudeUpgrade() {
   if (LINUX) return '~/.local/bin/claude update';
   return `${/[^\w\\:.-]/.test(file) ? `& "${file}"` : file} update`;
 }
+
+// 정한 버전으로 바꾸는 명령. 새 버전이 허브와 맞지 않을 때 앞 버전으로 되돌리라고 알린다(precheck.js)
+export function claudeInstall(version) {
+  const upgrade = claudeUpgrade();
+  if (upgrade.startsWith('winget')) return `winget install --id Anthropic.ClaudeCode -e --version ${version} --force`;
+  return upgrade.startsWith('npm') ? upgrade.replace('@latest', `@${version}`) : upgrade.replace(/ update$/, ` install ${version}`);
+}
+export const codexInstall = (version) => `npm install -g @openai/codex@${version}${LINUX ? ' --prefix ~/.local' : ''}`;
 
 export function codexScript() {
   const script = inNpm('@openai/codex/bin/codex.js');

@@ -13,7 +13,7 @@ const server = (port) => `import http from 'node:http';
 http.createServer((request, response) => response.end(JSON.stringify({ ok: true, version: '1.0.0', pid: process.pid, folder: import.meta.dirname }))).listen(${port}, '127.0.0.1');`;
 
 // forever 면 running.json 을 끝까지 놓지 않는다. 다시 해 보기를 그만두고 되돌려야 한다
-for (const [name, forever] of [['읽히고 있는 파일 때문에 되돌리기가 멈추지 않고 앞 서버가 다시 켜진다', false], ['끝내 바꿀 수 없으면 까닭을 남기고 되돌려 앞 서버를 켠다', true]]) test(name, { timeout: 60_000 }, async (t) => {
+for (const [name, forever] of [['읽히고 있는 파일 때문에 되돌리기가 멈추지 않고 앞 서버가 다시 켜진다', false], ['끝내 바꿀 수 없으면 까닭을 남기고 되돌려 앞 서버를 켠다', true]]) test(name, { skip: process.platform !== 'win32' && '읽히고 있는 파일을 바꿀 수 없는 것은 윈도우뿐이다', timeout: 60_000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), '허브 업데이트 시험 '));
   const [base, data] = [path.join(folder, '설치 폴더'), path.join(folder, 'data')];
   const port = await freePort();

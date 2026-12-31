@@ -8,7 +8,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { runAction, useActions } from './actions.js';
 import { call } from './api.js';
 import { CLOUD_HINT, CloudTag } from './Cloud.jsx';
-import { groupOf, paidText, when } from './format.js';
+import { date, groupOf, paidText, when } from './format.js';
 import { Icon } from './icons.jsx';
 import { useNarrow, usePanel } from './narrow.js';
 import { ANSWER, Keyed, Mark, No, Progress, useTotal } from './parts.jsx';
@@ -31,20 +31,32 @@ export function SidePanel({ label, under = null, children }) {
   return <><nav className="side" style={{ width: panel.size }} aria-label={label}>{inside}</nav><ResizeHandle resizable={panel} hasDivider isAlwaysVisible={false} label="왼쪽 패널 폭 바꾸기" /></>;
 }
 
+// 찾은 말을 도드라지게 한다. lead 가 있으면 앞을 줄여 찾은 말이 좁은 줄에서도 바로 보이게 한다
+function Hit({ text, words, lead = null }) {
+  const at = words ? text.search(new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')) : -1;
+  if (at < 0) return text;
+  const from = lead !== null && at > lead + 2 ? at - lead : 0;
+  return <>{from > 0 && '…'}{text.slice(from, at)}<mark className="hit">{text.slice(at, at + words.length)}</mark>{text.slice(at + words.length)}</>;
+}
+
 // 첫 줄은 제목, 둘째 줄은 진행 상태와 기다리는 까닭이다. 한 줄에 함께 두면 좁을 때 제목이 거의 보이지 않는다.
-// 까닭은 자리만큼만 보이고, 총 시간과 금액은 자리가 있는 줄(under)에만 적는다. 그래도 모자라면 금액이 먼저 빠진다. '답하면 풀림' 이 붙은 줄에서는 까닭에 자리를 내준다. 풍선 도움말에는 늘 모두 적는다
-function Row({ issue, sums = issue, isOn, under = false, end = null }) {
+// 까닭은 자리만큼만 보이고, 총 시간과 금액은 자리가 있는 줄(under)에만 적는다. 그래도 모자라면 금액이 먼저 빠진다. '답하면 풀림' 이 붙은 줄에서는 까닭에 자리를 내준다. 풍선 도움말에는 늘 모두 적는다.
+// 검색한 줄이면 words 는 찾은 말이고 issue.found 는 어디에서 찾았는지다. 대화에서 찾았으면 그 말을 셋째 줄에 보인다. 옛 허브는 found 를 주지 않는다
+function Row({ issue, sums = issue, isOn, under = false, end = null, words = '' }) {
+  const found = words ? issue.found : null;
+  const said = found?.in === 'message' && found.text ? found.text : null;
   const total = useTotal(sums.spent);
   const money = paidText(sums.paid);
-  const hint = [issue.title, issue.cloud && CLOUD_HINT, [issue.progress, issue.why].filter(Boolean).join(' · '), issue.blocker?.needsMe && `막고 있는 작업이 내 답을 기다리는 중 · ${ANSWER}`, total && `AI가 일한 시간 ${total}`, money && (sums.paid.cost ? `쓴 금액 ${money}` : money)].filter(Boolean).join('\n');
+  const hint = [issue.title, issue.cloud && CLOUD_HINT, [issue.progress, issue.why].filter(Boolean).join(' · '), issue.blocker?.needsMe && `막고 있는 작업이 내 답을 기다리는 중 · ${ANSWER}`, total && `AI가 일한 시간 ${total}`, money && (sums.paid.cost ? `쓴 금액 ${money}` : money), said && `대화에서 찾음: ${said}`].filter(Boolean).join('\n');
   return <button type="button" className={`line two${under ? ' under' : ''}${isOn ? ' on' : ''}${issue.heldAt ? ' held' : ''}`} data-row data-issue={issue.id} aria-current={isOn || undefined} title={hint} onClick={() => go(issuePath(issue.id))}>
-    <Mark is={issue.mark} /><span className="lines"><span className="t"><No id={issue.id} />{issue.title}</span><span className="info"><CloudTag of={issue} />{issue.heldAt && <span className="progress">보류</span>}<Progress of={issue} />{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}{issue.why && <span className="why">{issue.why}</span>}{under && (total || money) && !issue.blocker?.needsMe && <span className="e worked">{total && <span className="total">{total}</span>}{money && <span className="paid">{money}</span>}</span>}{end && <span className="e">{end}</span>}</span></span>
+    <Mark is={issue.mark} /><span className="lines"><span className="t">{found?.in === 'number' ? <span className="no"><mark className="hit">#{issue.id}</mark> </span> : <No id={issue.id} />}{found?.in === 'title' ? <Hit text={issue.title} words={words} /> : issue.title}</span><span className="info"><CloudTag of={issue} />{issue.heldAt && <span className="progress">보류</span>}<Progress of={issue} />{issue.blocker?.needsMe && <span className="progress tone-ask">답하면 풀림</span>}{issue.why && <span className="why">{issue.why}</span>}{under && (total || money) && !issue.blocker?.needsMe && <span className="e worked">{total && <span className="total">{total}</span>}{money && <span className="paid">{money}</span>}</span>}{end && <span className="e">{end}</span>}</span>{said && <span className="found"><b>대화</b> <Hit text={said} words={words} lead={12} /></span>}</span>
   </button>;
 }
 
 function Projects({ here }) {
   const { state } = useHub();
   const [folded, setFolded] = useStored('folded', []);
+  if (!state.projects.length) return <p className="quiet pad">프로젝트가 없습니다. 추가하면 맡긴 일이 여기에 보입니다</p>;
   return state.projects.map((project) => {
     const own = state.issues.filter((issue) => issue.projectId === project.id);
     const issues = [...own.filter((issue) => !issue.heldAt), ...own.filter((issue) => issue.heldAt).sort((a, b) => a.heldAt - b.heldAt)];
@@ -65,6 +77,17 @@ function Projects({ here }) {
 function Listed({ issue, now, ...rest }) {
   const view = useIssue(!now && issue.spent?.since ? issue.id : null);
   return <Row issue={issue} sums={now ?? view?.issue ?? issue} {...rest} />;
+}
+
+// 읽어 온 문제들. 검색한 것은 날짜로 묶지 않는다. 묶으면 서버가 번호가 맞는 것부터 준 차례가 흐트러진다
+export function Items({ items, search = '', isAll = true, here = null }) {
+  const { state } = useHub();
+  if (!items.length) return <p className="quiet pad">{search ? `번호·제목·대화에 '${search}' 이 든 문제가 없습니다` : '아직 문제가 없습니다'}</p>;
+  const live = new Map(state.issues.map((issue) => [issue.id, issue]));
+  const name = (id) => state.projects.find((project) => project.id === id)?.name;
+  const endOf = ({ updatedAt, projectId }) => (search ? [date(updatedAt), name(projectId)].filter(Boolean).join(' · ') : isAll ? name(projectId) : when(updatedAt));
+  const rows = (list) => list.map((issue) => <Listed key={issue.id} issue={issue} now={live.get(issue.id)} isOn={issue.id === here} end={endOf(issue)} words={search} />);
+  return search ? rows(items) : [...Map.groupBy(items, (issue) => groupOf(issue.updatedAt))].map(([group, issues]) => <div key={group}><div className="group">{group}</div>{rows(issues)}</div>);
 }
 
 // 최근 작업과 검색. 30개씩 더 읽는다
@@ -100,14 +123,10 @@ function Recent({ here, search, wantFocus }) {
   const more = () => { size.current += 30; load(); };
   // '최근 작업 보기' 로 열었으면 목록이 온 뒤에 첫 줄로 초점을 옮긴다
   useEffect(() => { if (list && wantFocus.current) { wantFocus.current = false; focusFirst(); } }, [list]);
-  const name = (id) => state.projects.find((project) => project.id === id)?.name;
-  const live = new Map(state.issues.map((issue) => [issue.id, issue]));
-  const groups = [...Map.groupBy(list?.items ?? [], (issue) => groupOf(issue.updatedAt))];
   return (
     <>
       {!search && <Selector label="프로젝트로 좁히기" isLabelHidden size="sm" variant="ghost" value={known} onChange={setOnly} options={[{ value: ALL, label: '모든 프로젝트' }, ...state.projects.map((project) => ({ value: String(project.id), label: project.name }))]} />}
-      {list && !list.items.length && <p className="quiet pad">{search ? `'${search}' 이 든 제목이 없습니다` : '아직 문제가 없습니다'}</p>}
-      {groups.map(([group, issues]) => <div key={group}><div className="group">{group}</div>{issues.map((issue) => <Listed key={issue.id} issue={issue} now={live.get(issue.id)} isOn={issue.id === here} end={known === ALL || search ? name(issue.projectId) : when(issue.updatedAt)} />)}</div>)}
+      {list && <Items items={list.items} search={search} isAll={known === ALL} here={here} />}
       {list?.more && <button type="button" className="line" onClick={more}>▸ 30개 더 보기</button>}
     </>
   );
@@ -158,7 +177,7 @@ export function Sidebar() {
   useActions({ search: () => { setHidden(false); requestAnimationFrame(() => input.current?.focus()); }, recent });
   return (
     <SidePanel label="문제 목록" under={!words && tab === 'projects' && <Keyed id="add-project" wide><button type="button" className="line" onClick={openAdd}><Icon name="plus" size={14} /><span className="t">프로젝트 추가</span></button></Keyed>}>
-      {!hidden && <TextInput ref={input} size="sm" label="문제 검색" isLabelHidden placeholder={narrow ? '문제 검색' : '문제 검색 ( / )'} startIcon={<Icon name="search" size={14} />} hasClear value={search} onChange={setSearch}
+      {!hidden && <TextInput ref={input} size="sm" label="문제 검색" isLabelHidden placeholder={narrow ? '번호·제목·대화 검색' : '번호·제목·대화 검색 ( / )'} startIcon={<Icon name="search" size={14} />} hasClear value={search} onChange={setSearch}
         onKeyDown={(event) => { if (event.key === 'Escape') { setSearch(''); event.currentTarget.blur(); } if (event.key === 'ArrowDown') { event.preventDefault(); document.querySelector('.side [data-issue]')?.focus(); } }} />}
       {!words && <SegmentedControl label="목록 고르기" size="sm" layout="fill" value={tab} onChange={setTab}><SegmentedControlItem value="projects" label="프로젝트" /><SegmentedControlItem value="recent" label="최근 작업" /></SegmentedControl>}
       <div className="list">{words || tab === 'recent' ? <Recent here={here} search={words} wantFocus={wantFocus} /> : <Projects here={here} />}</div>

@@ -262,4 +262,24 @@ CREATE TABLE clouds (
   session_id TEXT, url TEXT, commit_sha TEXT, error TEXT, problems_json TEXT NOT NULL DEFAULT '[]',
   sent_at INTEGER, arrived_at INTEGER, created_at INTEGER NOT NULL
 );
+`,
+// 15 · 기억 제안이 왜 쓸모 있는지(core/memory.js 의 suggest). 사용자가 카드에서 보고 정하는 데만 쓰고 담당 파일에는 적지 않는다. 옛 제안은 비어 있다
+`
+ALTER TABLE memories ADD COLUMN why TEXT;
+`,
+// 16 · 지운 담당과 지운 기억(core/profile-edit.js). 담당은 표시만 하고, 본래 이름은 removed_name 에 두고 name 은 겹치지 않는 값으로 비켜 둔다.
+// forgotten 은 지운 기억이다. held 는 갖고 있던 담당마다 { agent, raw: 파일에 적혀 있던 줄들 } 이다
+`
+ALTER TABLE agents ADD COLUMN removed_at INTEGER;
+ALTER TABLE agents ADD COLUMN removed_name TEXT;
+CREATE TABLE forgotten (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), kind TEXT NOT NULL, text TEXT NOT NULL, where_json TEXT NOT NULL DEFAULT '[]',
+  held_json TEXT NOT NULL, created_at INTEGER NOT NULL, restored_at INTEGER
+);
+`,
+// 17 · '지금 다시 해 보기'(core/limits.js 의 tryNow). asked 는 지금의 시험을 사용자가 눌렀는지, again_at 은 다시 누를 수 있는 시각, failed 는 눌러서 떨어진 때와 까닭 { at, why }
+`
+ALTER TABLE limits ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE limits ADD COLUMN again_at INTEGER;
+ALTER TABLE limits ADD COLUMN failed_json TEXT;
 `];

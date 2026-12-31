@@ -275,8 +275,7 @@ describe('진짜 서버',{ ...WINDOWS, concurrency: 3 }, () => {
     await x.lab.api(`/api/assignments/${first.id}/stop`, {});
     await until(() => x.run(first.id).ended_at, '실행이 끝남', 60_000);
     const { issue_id: issueId } = x.leads()[0];
-    // 스크립트가 남아 계속 고치면 '또 바뀐 파일' 로 거부될 수 있어 사용자가 그래도 되돌리기를 고른 것으로 한다
-    assert.deepEqual((await x.lab.api('/api/undo', { issueId, force: true })).restored, ['src/a/same.txt']);
+    assert.deepEqual((await x.lab.api('/api/undo', { issueId })).restored, ['src/a/same.txt']);
     await sleep(1500);
     assert.equal(x.lab.read('src/a/same.txt').toString(), '처음\n');
   });

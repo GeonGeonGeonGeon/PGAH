@@ -2,18 +2,22 @@
 import { LABEL, ROLE_LABEL, descendantsOf, isActive, labelsOf } from './states.js';
 import { waitReason } from './schedule.js';
 import { lastReport } from './evidence.js';
-import { askedToUser, openItems, tag } from './questions.js';
-import { WAIT as ENV_WAIT, waitOf } from './limits.js';
+import { askedToUser, liveRules, openItems, tag } from './questions.js';
+import { WAIT as ENV_WAIT, pickOf, probeView, waitOf } from './limits.js';
 import { isOffline, isStopped, issueState } from './todo.js';
 import { describeTool, nowText } from './describe.js';
 import { countFiles } from './diff.js';
 import { projectsView } from './projects.js';
 import { uiSettings } from './settings.js';
+import { modelsView } from './models.js';
 import { callAgent, pendingMemories } from './memory.js';
-import { pendingTidies } from './tidy.js';
+import { changesOf, pendingTidies } from './tidy.js';
 import { verificationView } from './verify.js';
 import { spentIn } from './spent.js';
+import { overBudget } from './budget.js';
 import { CLOUD_LABEL, cloudOf, cloudView } from './cloud.js';
+import { canSwitch, whyNoRetry } from './control.js';
+import { rerunOf } from './foreign.js';
 
 const PAGE = 30;
 const LOG_PAGE = 200;
@@ -75,10 +79,13 @@ export function statusView(hub, assignment) {
 // sums: 이 배정과 모든 하위 배정의 { spent, paid }(spent.js)
 function assignmentView(hub, assignment, { names, sums }) {
   const report = lastReport(hub, assignment.id);
+  const probe = probeView(hub, assignment);
   return {
     id: assignment.id, parentId: assignment.parent_id, role: assignment.role, name: names.get(assignment.id), goal: assignment.parent_id ? assignment.goal : null,
-    ...statusView(hub, assignment), ...sums, provider: assignment.provider,
-    level: report && assignment.role !== 'verifier' && ['reported', 'accepted'].includes(assignment.status) ? report.level : null, canStop: assignment.status !== 'cancelled' && isActive(assignment), canRetry: assignment.status === 'failed',
+    ...statusView(hub, assignment), probe, ...sums,
+    // 시작하지 않은 배정은 회사가 비어 있다. 시험하는 동안에는 채워, 화면이 같은 한도의 배정을 한 묶음으로 보인다
+    provider: assignment.provider ?? (probe?.trying ? pickOf(hub, assignment)?.provider : null) ?? null,
+    level: report && assignment.role !== 'verifier' && ['reported', 'accepted'].includes(assignment.status) ? report.level : null, canStop: assignment.status !== 'cancelled' && isActive(assignment), canRetry: whyNoRetry(hub, assignment) === null, canSwitch: canSwitch(hub, assignment),
   };
 }
 
@@ -92,10 +99,13 @@ function resultView(hub, reportId) {
   return {
     reportId, result: report.result, details: report.body.details ?? null, level: accepted.some(({ item }) => item.role !== 'verifier') ? report.level : null, commitMessage: report.body.commitMessage ?? null,
     checks: accepted.flatMap(({ item, report: own }) => own.checks.map((check) => ({ reportId: own.id, by: names.get(item.id), id: check.id, what: check.what || check.command || check.id, level: check.level, command: check.command ?? null, reason: check.reason ?? null }))),
-    // 여러 사람이 같은 것을 적었으면 하나로 보인다. 하나라도 남아 있으면 미확인이다
-    unverified: [...Map.groupBy(report.open.map((id) => hub.store.get('questions', id)).filter((item) => item.kind === 'unverified'), (item) => item.text)].map(([text, items]) => ({ tag: tag(items[0]), text, done: items.every((item) => item.status !== 'open') })),
+    // 여러 사람이 같은 것을 적었으면 하나로 보인다. 하나라도 남아 있으면 미확인이다. byUser 는 사용자가 '직접 확인함' 으로 닫은 것이다(questions.js 의 confirmUnverified)
+    unverified: [...Map.groupBy(report.open.map((id) => hub.store.get('questions', id)).filter((item) => item.kind === 'unverified'), (item) => item.text)].map(([text, items]) => {
+      const isDone = items.every((item) => item.status !== 'open');
+      return { tag: tag(items[0]), text, done: isDone, byUser: isDone && items.some((item) => item.answered_by === 'user') };
+    }),
     originals: accepted.filter(({ item }) => item.role !== 'verifier').map(({ item }) => ({ id: item.id, name: names.get(item.id) })),
-    verified: verificationView(hub, report.verification_id),
+    verified: verificationView(hub, report),
     // 허브가 파일을 직접 견줘 찾은 것. 보고에는 없어도 사용자에게 보인다
     files: { outside, unreported: [...new Set(accepted.flatMap(({ report: own }) => own.files.unreported))].filter((file) => !outside.includes(file)) },
   };
@@ -104,12 +114,15 @@ function resultView(hub, reportId) {
 function messagesView(hub, issueId) {
   const messages = hub.store.all('SELECT * FROM messages WHERE issue_id = ? ORDER BY id', issueId);
   const files = Map.groupBy(hub.store.all('SELECT id, message_id, hash, name, mime, size FROM attachments WHERE issue_id = ? ORDER BY id', issueId), (file) => file.message_id);
-  return messages.map(({ id, sender, text, meta, created_at: at }) => {
+  return messages.map((message) => {
+    const { id, sender, text, meta, created_at: at } = message;
     const approval = meta?.approvalId ? hub.store.get('approvals', meta.approvalId) : null;
+    const rerun = rerunOf(hub, message);
     return {
       id, sender, text, at, kind: meta?.kind ?? null, files: (files.get(id) ?? []).map(({ message_id: _, hash, ...file }) => ({ ...file, gone: !hub.attachments.info(hash) })), into: meta?.into ?? null, fromIssue: meta?.fromIssue ?? null,
       approval: approval && { kind: approval.kind, title: approval.title, text: approval.body.text ?? null, status: approval.status },
       result: meta?.reportId ? resultView(hub, meta.reportId) : null,
+      rerun: rerun?.target ? { assignmentId: rerun.target.id } : null, // 이 멈춤 알림에서 지금 다시 실행할 수 있는 배정
     };
   });
 }
@@ -131,8 +144,8 @@ export function issueView(hub, issueId) {
     cloud: cloudView(hub, issueId), mark, progress, why, blocker: blockerView(hub, first), step, skipped, todos, assignments, rootId: root.id, canStop: all.some(isActive),
     messages: messagesView(hub, issueId), logs: logCounts(hub, issueId),
     questions: askedToUser(hub, issueId).map(({ id, text, why, options }) => ({ id, text, why, options })),
-    memories: root.status === 'reported' || issue.status === 'done' ? pendingMemories(hub, issueId).map((item) => ({ id: item.id, kind: item.kind, text: item.text, where: item.where, by: callAgent(hub.store.get('agents', item.agent_id).name) })) : [],
-    tidies: pendingTidies(hub, issueId).map((tidy) => ({ id: tidy.id, by: callAgent(tidy.name), ...tidy.body })),
+    memories: root.status === 'reported' || issue.status === 'done' ? pendingMemories(hub, issueId).map((item) => ({ id: item.id, kind: item.kind, text: item.text, why: item.why, where: item.where, by: callAgent(hub.store.get('agents', item.agent_id).name) })) : [],
+    tidies: pendingTidies(hub, issueId).map((tidy) => ({ id: tidy.id, by: callAgent(tidy.name), ...tidy.body, changes: changesOf(tidy.body) })),
     approvals: pending.map(({ id, kind, title, body, assignment_id: by, created_at: at }) => ({ id, kind, title, body, at, by: names.get(by) })),
     fileCount: countFiles(hub, issueId), cost: hub.store.one('SELECT sum(cost) AS usd FROM runs WHERE issue_id = ?', issueId).usd,
   };
@@ -150,8 +163,9 @@ function modelLabel(hub, assignment, model) {
 export function assignmentDetail(hub, id) {
   const assignment = hub.store.get('assignments', id);
   const issue = hub.store.get('issues', assignment.issue_id);
-  const rules = assignment.parent_id ? issue.rules.filter((rule) => assignment.rules.includes(rule.id)) : issue.rules;
-  const model = hub.models.list.find((item) => item.provider === assignment.provider && item.model === assignment.model);
+  const mine = (rule) => !assignment.parent_id || assignment.rules.includes(rule.id);
+  const rules = [...liveRules(issue), ...issue.rules.filter((rule) => rule.retracted).map((rule) => ({ ...rule, text: `거둔 규칙 · ${rule.text} · 까닭: ${rule.retracted.why}` }))].filter(mine);
+  const model = hub.models.of(assignment.provider, assignment.model);
   return {
     ...assignmentView(hub, assignment, { names: labelsOf(hub, issue.id), sums: spentIn(hub, issue.id).of([assignment, ...descendantsOf(hub, id)]) }), roleLabel: ROLE_LABEL[assignment.role], context: assignment.context, paths: assignment.paths, readOnly: Boolean(assignment.read_only), checks: assignment.checks,
     model: model ? { label: modelLabel(hub, assignment, model), effort: assignment.effort } : null, sendBacks: assignment.send_backs, reason: assignment.reason, rules,
@@ -198,10 +212,45 @@ const summary = (hub, issue) => {
   };
 };
 
+// SQLite 의 lower 처럼 영문만 소문자로 바꾼다. 글자 수가 그대로라 찾은 자리를 원래 글에 쓸 수 있다
+const lower = (text) => text.replace(/[A-Z]+/g, (part) => part.toLowerCase());
+const CLIP = 80;
+const LEAD = 24;
+
+// 맞은 말의 앞뒤를 자른 한 줄. 그림 글자가 반으로 잘리지 않게 글자 단위로 센다
+function clip(text, search) {
+  const at = Math.max(0, lower(text).indexOf(lower(search)));
+  const line = (part) => [...part.replace(/\s+/g, ' ')];
+  const before = line(text.slice(0, at).trimStart());
+  const rest = line(text.slice(at).trimEnd());
+  const lead = before.slice(-LEAD);
+  const shown = rest.slice(0, CLIP - lead.length);
+  return `${lead.length < before.length ? '…' : ''}${lead.join('')}${shown.join('')}${shown.length < rest.length ? '…' : ''}`;
+}
+
+const PLACE = ['number', 'title', 'message'];
+
+// 번호가 똑같은 문제, 제목, 대화 차례로 찾는다. 대화는 사용자와 오너의 말만 보고 허브의 안내(system)는 보지 않는다
+function findIssues(hub, { projectId, search, offset }) {
+  const number = Number(/^#?([1-9]\d{0,14})$/.exec(search)?.[1] ?? 0);
+  // 말은 한 번만 훑어 문제마다 맞은 마지막 말을 얻는다. 문제마다 따로 찾으면 말이 많을 때 느리다
+  return hub.store.all(`WITH said AS (SELECT issue_id, max(id) AS message_id FROM messages WHERE sender IN ('user', 'owner') AND instr(lower(text), lower(?)) > 0 GROUP BY issue_id),
+      found AS (SELECT issues.*, message_id, CASE WHEN id = ? THEN 0 WHEN instr(lower(title), lower(?)) > 0 THEN 1 WHEN message_id IS NOT NULL THEN 2 END AS place FROM issues LEFT JOIN said ON issue_id = id)
+    SELECT * FROM found WHERE place IS NOT NULL AND status <> 'merged' AND ${SHOWN} AND (? IS NULL OR project_id = ?)
+    ORDER BY place, updated_at DESC, id DESC LIMIT ${PAGE + 1} OFFSET ?`, search, number, search, projectId, projectId, offset);
+}
+
+// 찾을 때만 found 를 더해 어디서 맞았는지 알린다. text 는 대화에서 맞았을 때만 있다
 export function listIssues(hub, { projectId = null, search = null, offset = 0 } = {}) {
-  const rows = hub.store.all(`SELECT * FROM issues WHERE status <> 'merged' AND ${SHOWN} AND (? IS NULL OR project_id = ?) AND (? IS NULL OR instr(lower(title), lower(?)) > 0)
-    ORDER BY updated_at DESC, id DESC LIMIT ${PAGE + 1} OFFSET ?`, projectId, projectId, search || null, search || null, offset);
-  return { items: rows.slice(0, PAGE).map((issue) => { const { todos, who, now, ...item } = summary(hub, issue); return item; }), more: rows.length > PAGE };
+  const words = search?.trim();
+  const rows = words ? findIssues(hub, { projectId, search: words, offset })
+    : hub.store.all(`SELECT * FROM issues WHERE status <> 'merged' AND ${SHOWN} AND (? IS NULL OR project_id = ?) ORDER BY updated_at DESC, id DESC LIMIT ${PAGE + 1} OFFSET ?`, projectId, projectId, offset);
+  const items = rows.slice(0, PAGE).map((issue) => {
+    const { todos, who, now, ...item } = summary(hub, issue);
+    if (words) item.found = { in: PLACE[issue.place], text: issue.place === 2 ? clip(hub.store.get('messages', issue.message_id).text, words) : null };
+    return item;
+  });
+  return { items, more: rows.length > PAGE };
 }
 
 export function stateView(hub) {
@@ -210,14 +259,15 @@ export function stateView(hub) {
   const later = hub.store.all(`SELECT * FROM issues WHERE status = 'done' AND ${SHOWN} AND id IN (SELECT issue_id FROM memories WHERE status = 'pending' UNION SELECT issue_id FROM tidies WHERE status = 'pending')`).flatMap((issue) => issueState(hub, issue).todos);
   return {
     ...projectsView(hub),
-    agents: hub.store.all(`SELECT id, project_id, name, area, paths_json, model_json FROM agents WHERE ${SHOWN} ORDER BY id`).map(({ project_id: projectId, ...agent }) => ({ projectId, ...agent })),
+    agents: hub.store.all(`SELECT id, project_id, name, area, paths_json, model_json FROM agents WHERE ${SHOWN} AND removed_at IS NULL ORDER BY id`).map(({ project_id: projectId, ...agent }) => ({ projectId, ...agent })),
     tools: hub.store.all('SELECT * FROM tools ORDER BY name'),
     issues: open.map(({ todos, ...issue }) => issue),
     todos: [...open.filter((issue) => !issue.heldAt).flatMap((issue) => issue.todos), ...later].sort((a, b) => a.at - b.at),
-    roles: hub.store.setting('roles'), models: hub.models.shown().map(({ id, provider, label, efforts }) => ({ id, provider, label, efforts })), settings: uiSettings(hub),
+    roles: hub.store.setting('roles'), models: modelsView(hub), settings: uiSettings(hub),
     usage: hub.store.all('SELECT * FROM usage ORDER BY provider, window').map(({ provider, window, used, resets_at: resetsAt, observed_at: at }) => ({ provider, window, used, resetsAt, at })),
     limits: hub.store.all('SELECT provider, scope, window, resets_at FROM limits WHERE active = 1 AND kind = \'limit\'').map(({ resets_at: resetsAt, ...limit }) => ({ ...limit, resetsAt })),
     // 도구 검사가 지금 코드(new)로 도는지, 고장 나 앞의 사본(old)으로 도는지, 쓸 것이 없는지(none)
     guard: hub.runner.copy ? { state: hub.runner.copy.state, at: hub.runner.copy.at, why: hub.runner.copy.why } : null,
+    ...overBudget(hub),
   };
 }

@@ -151,7 +151,7 @@ test('허브가 꺼져 있을 때: 바뀐 것만 준비하고, 실패하면 까�
   assert.ok(await it.health());
 });
 
-test('설치하는 도중에 꺼지면 남는 것이 없고, 다시 켜면 처음부터 준비한다', { timeout: 170_000, skip: process.platform !== 'win32' }, async (t) => {
+test('설치하는 도중에 꺼지면 남는 것이 없고, 다시 켜면 처음부터 준비한다', { timeout: 170_000, skip: process.platform !== 'win32' && '윈도우 전용: start.bat 이 꺼지면 npm 도 함께 끝나는 것을 본다. 리눅스에서는 부모가 꺼져도 자식이 따로 산다' }, async (t) => {
   const it = await install(t);
   it.pull('의존성', ({ edit, write }) => { edit('package-lock.json', (text) => text.replace(/^\{/, '{"extra": 1,')); write('npm-hang'); });
   fs.rmSync(path.join(it.install, 'node_modules', 'version'));

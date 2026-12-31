@@ -55,12 +55,14 @@ export function changesView(hub, issueId) {
   const files = gather(hub, issueId);
   const names = labelsOf(hub, issueId);
   const goals = new Map(hub.store.all('SELECT id, goal FROM assignments WHERE issue_id = ?', issueId).map((item) => [item.id, item.goal]));
+  // 바뀐 까닭으로 보일, 배정마다의 마지막 보고. 파일마다 읽지 않게 한 번에 읽는다
+  const summaries = new Map(hub.store.all('SELECT assignment_id, summary FROM reports WHERE id IN (SELECT max(r.id) FROM reports r JOIN assignments a ON a.id = r.assignment_id WHERE a.issue_id = ? GROUP BY r.assignment_id)', issueId).map((item) => [item.assignment_id, item.summary]));
   const scopes = new Map();
   for (const file of files) if (file.state !== 'undone') for (const id of new Set(file.rows.map((row) => row.assignment_id))) scopes.set(id, (scopes.get(id) ?? 0) + 1);
   return {
     files: files.map(({ path, before, after, rows, state }) => ({
       path, state, kind: before === null ? 'added' : after === null ? 'deleted' : 'changed', outside: rows.some((row) => row.outside), unsure: rows.some((row) => row.unsure),
-      count: state === 'lost' ? null : countOf(hub, before, after), by: [...new Set(rows.map((row) => row.assignment_id))].map((id) => ({ id, name: names.get(id), goal: goals.get(id) })),
+      count: state === 'lost' ? null : countOf(hub, before, after), by: [...new Set(rows.map((row) => row.assignment_id))].map((id) => ({ id, name: names.get(id), goal: goals.get(id), summary: summaries.get(id) ?? null })),
     })),
     scopes: [...scopes].map(([id, count]) => ({ id, name: names.get(id), count })),
     undos: hub.store.all('SELECT id, items_json, created_at FROM undos WHERE issue_id = ? AND reverted_at IS NULL ORDER BY id DESC', issueId).map((undo) => ({ id: undo.id, at: undo.created_at, files: undo.items.map((item) => item.path) })),

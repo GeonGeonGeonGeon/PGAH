@@ -108,7 +108,7 @@ export function removeProject(hub, id, { stop = false } = {}) {
 
 // 화면의 목록과, 다시 추가할 수 있는 것
 export function projectsView(hub) {
-  const count = (table, id) => hub.store.one(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?${table === 'issues' ? " AND status <> 'merged'" : ''}`, id).n;
+  const count = (table, id) => hub.store.one(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?${table === 'issues' ? " AND status <> 'merged'" : ' AND removed_at IS NULL'}`, id).n;
   return {
     projects: liveProjects(hub).map(({ id, name, path: folder, copies }) => ({
       id, name, path: folder, copies: Boolean(copies), missing: !fs.existsSync(folder), codegraph: fs.existsSync(path.join(folder, '.codegraph')), isHub: path.resolve(folder) === path.resolve(hub.base ?? ''), moving: movingIn(hub, id).length, cloud: linkState(hub, id),

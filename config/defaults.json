@@ -10,6 +10,9 @@
   "stallIdleMs": 900000,
   "stallCommandMs": 1500000,
   "codexHoldMs": 60000,
+  "leftLookMs": 15000,
   "confirmPollMs": 20000,
-  "copyCheckMs": 1800000
+  "copyCheckMs": 1800000,
+  "backupEveryMs": 86400000,
+  "backupRetryMs": 3600000
 }

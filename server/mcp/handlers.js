@@ -1,26 +1,27 @@
 // 허브 도구 처리. 호출한 배정은 실행 토큰으로 알아내고, AI 가 적은 번호는 자기 바로 아래 것인지 확인한다(6장).
 import { LABEL, RuleError, childrenOf, descendantsOf, isActive, labelsOf, move, projectOf, rootOf, unsettledOf } from '../core/states.js';
-import { post, wake } from '../core/inbox.js';
+import { pending, post, wake } from '../core/inbox.js';
 import { normalizePaths, outsideOf, overlaps } from '../core/paths.js';
-import { manyLeads, pendingOf, requestApproval, startPlan, startedPlans, withdraw } from '../core/approvals.js';
+import { manyLeads, pendingOf, requestApproval, startPlan, startedPlans, withdraw, writesOf } from '../core/approvals.js';
 import { addAgent, agentName, editAgent, moveMemories, splitAgent } from '../core/control.js';
-import { addItem, answerItem, askedTo, askedToUser, closeByWords, nextRuleId, openItems, parseTag, tag } from '../core/questions.js';
+import { ANSWERED, addItem, answerItem, askedTo, askedToUser, closeByWords, liveRules, nextRuleId, openItems, parseTag, tag } from '../core/questions.js';
 import { lastReport, verifyChecks } from '../core/evidence.js';
 import { isTestCommand } from '../shared/commands.js';
-import { MAX_SEND_BACKS, reportText } from '../core/prompt.js';
+import { CAUSES, MAX_SEND_BACKS, reportText, testSteps } from '../core/prompt.js';
 import { compareFiles } from '../core/changes.js';
 import { besideText, waitsOf } from '../core/seats.js';
 import { OUTPUT, lostText, markTold, mustHear } from '../core/keep.js';
 import { findIssues, mergeInto, splitOff } from '../core/issues.js';
-import { checkRevive, editOrder, heldByUser, rerunOrder, stopOrder, stoppedAlone, stoppedByUser, tellUser } from '../core/orders.js';
+import { checkRevive, cut, editOrder, heldByUser, rerunOrder, stopOrder, stoppedAlone, stoppedByUser, tellUser } from '../core/orders.js';
 import { orderedTarget } from '../core/foreign.js';
-import { agentsOf, callAgent, findMemory, forgotMemory, memoriesPage, suggest } from '../core/memory.js';
-import { dropNulls, repair, toolsForRole, validate } from './schemas.js';
+import { agentsOf, callAgent, checkPresent, findMemory, forgotMemory, memoriesPage, profileOf, suggest } from '../core/memory.js';
+import { LEVELS, dropNulls, repair, toolsForRole, validate } from './schemas.js';
 import { beginTool, endTool } from './registered.js';
-import { canSettleFinding } from '../core/verify.js';
+import { canSettleFinding, dropFindings } from '../core/verify.js';
 import { issueText, projectText } from '../core/overview.js';
 import { folderOf } from '../core/areas.js';
 import { isStuck, needsRestart, restartHold, settleLeft, unleft } from '../core/restart.js';
+import { weighPlan } from '../core/plan-risk.js';
 
 // 위험이 없는데 빈칸으로 두지 않고 '없음' 이라고 적는 모델이 있다
 const NO_RISK = /^((특별한 |별다른 )?(위험(은|이)? ?)?(없음|없다|없습니다)|none|no|n\/a|-)?\.?$/i;
@@ -45,6 +46,10 @@ const droppedTidy = (count) => (count ? ' · 승인을 기다리던 기억 정�
 
 const flat = (text) => text.replace(/\s+/g, ' ').trim();
 
+// 'R1 원 아래는 버린다' 처럼 글까지 적어도 번호로 읽는다
+const ruleId = (text) => /^R\d+/.exec(text.trim())?.[0] ?? text;
+const retractedIn = (issue, ids) => issue.rules.filter((rule) => rule.retracted && ids.includes(rule.id)).map((rule) => rule.id);
+
 // 배정 내용 확인. 위에서 받은 경로와 규칙을 벗어나지 못한다. target 은 고치거나 다시 실행할 배정(recheck), from 은 다른 문제에서 사용자가 시킨 말(ordered)
 function checkAssignments({ hub, me, issue, project, from }, list, target = null) {
   const active = Boolean(target && isActive(target));
@@ -54,7 +59,7 @@ function checkAssignments({ hub, me, issue, project, from }, list, target = null
   // 멈춘 일과 따로 돌던 배정은 이미 맡은 경로가 겹쳐도 다른 일이다. 새로 넣는 경로만 견준다
   const apart = (old) => target && (active || !stoppedAlone(old));
   return list.map((given) => {
-    const item = { ...given, rules: given.rules.map((rule) => /^R\d+/.exec(rule.trim())?.[0] ?? rule) };
+    const item = { ...given, rules: given.rules.map(ruleId) };
     const paths = normalizePaths(item.paths, folderOf(hub, me));
     const name = item.to.trim();
     if (!item.readOnly && !paths.length) throw new RuleError(`${name}: 고칠 경로(paths)를 적거나 readOnly 로 하세요`);
@@ -65,6 +70,10 @@ function checkAssignments({ hub, me, issue, project, from }, list, target = null
     }
     const unknown = item.rules.filter((id) => !issue.rules.some((rule) => rule.id === id));
     if (unknown.length) throw new RuleError(`${name}: 카드에 없는 규칙입니다: ${unknown.join(', ')}`);
+    // 이미 그 번호를 든 배정을 고치거나 다시 실행할 때, 그 번호로 일하던 담당이 나눌 때는 막지 않는다. 배정 글에는 나가지 않는다
+    const held = [...(target?.rules ?? []), ...(me.role === 'lead' ? me.rules : [])];
+    const retracted = retractedIn(issue, item.rules.filter((id) => !held.includes(id)));
+    if (retracted.length) throw new RuleError(`${name}: 거둔 규칙입니다: ${retracted.join(', ')}. 빼고 다시 부르세요`);
     if (new Set(item.checks.map((check) => check.id)).size !== item.checks.length) throw new RuleError(`${name}: 확인 번호가 겹칩니다`);
     let agentId = null;
     if (me.role === 'owner') {
@@ -88,7 +97,8 @@ function checkAssignments({ hub, me, issue, project, from }, list, target = null
   });
 }
 
-const L2_ONE = 'L2 는 담당 한 명에게 맡깁니다. 한 담당에게 배정을 여러 개 주는 것은 됩니다. 진행 중인 담당까지 세어 여럿이면 propose_plan 으로 L3 계획을 올리세요';
+const NO_RULES = '먼저 save_issue 로 지킬 규칙을 적으세요';
+const oneLead = (level) => `${level} 단계는 ${LEVELS[level]}입니다. 한 담당에게 배정을 여러 개 주는 것은 됩니다. 파일을 고치는 담당이 진행 중인 담당까지 세어 여럿이면 propose_plan 으로 L3 계획을 올리세요`;
 const APART = '사용자가 새로 시킨 말이고 지금 일과 따로 할 수 있으면 split_issue 로 떼어 내세요. 새 문제에서 바로 시작합니다';
 const activeLeads = (hub, id) => childrenOf(hub, id).filter((item) => item.role === 'lead' && isActive(item));
 
@@ -98,21 +108,37 @@ function created(hub, ids, list) {
   return `배정했습니다: ${ids.map((id, index) => `#${id} ${list[index].to}`).join(', ')}.${restart} ${END_TURN}`;
 }
 
-// 오너의 배정이 지금 단계와 올린 계획에 맞는지. begun 은 있던 배정을 다룰 때 이미 시작을 허락받은 경로(begunOf)
+// ── 테스트 담당의 검증 ── 요청인지는 오너가 가리고, 허브는 적은 번호가 사용자의 말인지만 본다
+function userSaid(hub, issue, given) {
+  const [, kind, id] = /^([MQ])(\d+)$/i.exec(given.trim()) ?? [];
+  if (!kind) return false;
+  return Boolean(kind.toUpperCase() === 'M' ? hub.store.one("SELECT 1 AS x FROM messages WHERE id = ? AND issue_id = ? AND sender = 'user'", Number(id), issue.id)
+    : hub.store.one("SELECT 1 AS x FROM questions WHERE id = ? AND issue_id = ? AND answered_by = 'user'", Number(id), issue.id));
+}
+// 요청을 적지 않고 바로 맡겨도 절차를 받게 한다. 담당의 이름은 프로젝트마다 달라 영역과 고칠 곳(시험 파일뿐인지)도 본다. 틀릴 수 있으므로 막지 않고 알리기만 한다
+const CHECKER = /테스트|검증|시험|품질|(^|[^a-z])(qa|tests?|testers?|testing|verif\w*|quality)([^a-z]|$)/i;
+const TEST_PATH = /(^|[\\/._-])(tests?|specs?|__tests__|e2e|시험|테스트)([\\/._-]|$)/i;
+function stepsFor(hub, list) {
+  const checking = list.filter(({ to, agentId, paths }) => CHECKER.test(to) || (paths.length && paths.every((item) => TEST_PATH.test(item)) && CHECKER.test(profileOf(hub, hub.store.get('agents', agentId)).area)));
+  return checking.length ? `\n\n${[...new Set(checking.map((item) => item.to))].join(', ')} 에게 맡긴 것이 사용자가 요청한 검증이면 아래 절차를 따르고, 어긋나게 맡겼으면 지금 stop_assignment 나 edit_assignment 로 바로잡으세요. 검증이 아니면 따르지 않아도 됩니다.\n${testSteps}` : '';
+}
+
+// 오너의 배정이 지금 단계와 올린 계획에 맞는지. 읽기만 하는 조사는 어느 단계에서나 규칙과 계획 없이 여러 담당에게 맡긴다. begun 은 있던 배정을 다룰 때 이미 시작을 허락받은 경로(begunOf)
 function checkLevel({ hub, me, issue }, list, begun = null) {
-  const writing = list.filter((item) => !item.readOnly);
-  if (writing.length && !issue.rules.length) throw new RuleError('먼저 save_issue 로 지킬 규칙을 적으세요');
+  const writing = writesOf(list);
+  if (!writing.length) return;
+  // 있던 배정은 그사이 규칙을 모두 거뒀어도 다룰 수 있다
+  if (!(begun ? issue.rules : liveRules(issue)).length) throw new RuleError(NO_RULES);
   // 검증자는 담당이 아니다. 검증하는 동안 온 말도 담당에게 맡길 수 있다
   const active = activeLeads(hub, me.id);
-  const many = manyLeads([...list, ...active]);
+  const many = manyLeads([...writing, ...active]);
   const refuse = (text) => { throw new RuleError(active.length ? `${text}. ${APART}` : text); };
   if (issue.level === 'L0') {
-    if (writing.length) throw new RuleError('L0 은 파일을 고치지 않습니다. 고쳐야 하면 save_issue 로 단계를 올리세요');
-    if (many) refuse('L0 조사는 담당 한 명에게만 맡깁니다');
+    throw new RuleError(`L0 단계는 ${LEVELS.L0}입니다. 고쳐야 하면 save_issue 로 단계를 올리세요`);
   } else if (issue.level === 'L1') {
-    if (many) refuse('L1 은 담당 한 명이 합니다. 담당이 더 필요하면 propose_plan 으로 L3 계획을 올리세요');
+    if (many) refuse(oneLead('L1'));
   } else {
-    if (issue.level === 'L2' && many) refuse(L2_ONE);
+    if (issue.level === 'L2' && many) refuse(oneLead('L2'));
     // 단계만 올리고 새 계획은 아직 시작하지 않았어도, 이미 시작한 경로 안에서는 하던 배정을 다룬다
     const planned = issue.plan?.level === issue.level;
     const outside = outsideOf([...(planned ? issue.plan.paths : []), ...(begun ?? [])], writing.flatMap((item) => item.paths));
@@ -164,20 +190,26 @@ function recheck(ctx, target, patch = {}) {
 
 function ownerDelegate(ctx, list) {
   checkLevel(ctx, list);
-  return created(ctx.hub, ctx.hub.createAssignments(ctx.me, list), list);
+  return `${created(ctx.hub, ctx.hub.createAssignments(ctx.me, list), list)}${stepsFor(ctx.hub, list)}`;
 }
 
 // 담당은 받은 경로 안에서 승인 없이 나눈다. 벗어나는 것은 checkAssignments 가 막는다
-function leadDelegate({ hub, me }, list) {
+function leadDelegate({ hub, me, issue }, list) {
   // 앞 버전이 올린 나누기 승인이 남아 있을 수 있다. 뒤늦게 승인되면 같은 일이 두 번 시작된다
   withdraw(hub, me.id, ['split']);
-  return created(hub, hub.createAssignments(me, list), list);
+  const retracted = retractedIn(issue, list.flatMap((item) => item.rules));
+  return `${retracted.length ? `${retracted.join(', ')} 은 오너가 거둔 규칙이라 작업자에게 전하지 않습니다. 이제 지키지 않아도 됩니다. ` : ''}${created(hub, hub.createAssignments(me, list), list)}`;
 }
 
-// 규칙을 빠뜨리지 않았는지, 지적마다 따져 볼 근거가 있는지 본다
-function verifierReport({ hub, me, run }, args) {
-  const missing = me.rules.filter((id) => !args.rules.some((rule) => rule.id === id));
-  if (missing.length) throw new RuleError(`판단하지 않은 규칙이 있습니다: ${missing.join(', ')}. 읽어서 알 수 없으면 unknown 으로 적으세요`);
+// 규칙을 빠뜨리지 않았는지, 지적마다 따져 볼 근거가 있는지 본다. 지킨 규칙은 번호만 받아(kept) 규칙마다 { id, kept, why } 로 풀어 저장한다. 화면과 앞 버전의 보고가 그 꼴이다
+function verifierReport({ hub, me, issue, run }, given) {
+  const said = [...(given.rules ?? []).map((rule) => ({ ...rule, id: ruleId(rule.id) })), ...(given.kept ?? []).map((id) => ({ id: ruleId(id), kept: 'yes', why: '어긋난 곳이 보이지 않음' }))];
+  const args = { rules: said.filter((rule, index) => said.findIndex((item) => item.id === rule.id) === index), findings: given.findings.map((item) => (item.rule ? { ...item, rule: ruleId(item.rule) } : item)) };
+  const clash = said.find((rule) => args.rules.find((item) => item.id === rule.id).kept !== rule.kept);
+  if (clash) throw new RuleError(`${clash.id} 의 판단이 둘입니다. 지켰으면 kept 에만, 어겼거나 알 수 없으면 rules 에만 적으세요`);
+  // 검증하는 동안 거둔 규칙은 적지 않아도 된다
+  const missing = me.rules.filter((id) => !args.rules.some((rule) => rule.id === id) && !retractedIn(issue, [id]).length);
+  if (missing.length) throw new RuleError(`판단하지 않은 규칙이 있습니다: ${missing.join(', ')}. 지켰으면 kept 에 번호를, 읽어서 알 수 없으면 rules 에 unknown 으로 적으세요`);
   const unknown = [...args.rules.map((rule) => rule.id), ...args.findings.map((item) => item.rule)].find((id) => id && !me.rules.includes(id));
   if (unknown) throw new RuleError(`없는 규칙 번호입니다: ${unknown}`);
   const bare = args.findings.find((item) => !item.rule && !item.repro);
@@ -191,26 +223,62 @@ function verifierReport({ hub, me, run }, args) {
   return '보고를 받았습니다. 턴을 끝내세요';
 }
 
+// 규칙을 거둔다. 까닭을 대화에 남기고, 그 규칙을 이미 받은 배정과 닫은 지적을 오너에게 알려 준다. rules 는 거둔 표시를 한 새 목록이다
+function retractRules({ hub, me, issue }, given, list) {
+  let rules = given;
+  const notes = [];
+  for (const { id: said, why } of list) {
+    const id = ruleId(said);
+    const rule = rules.find((item) => item.id === id);
+    if (!rule) throw new RuleError(`없는 규칙 번호입니다: ${id}`);
+    if (rule.retracted) throw new RuleError(`${id} 은 이미 거둔 규칙입니다`);
+    rules = rules.map((item) => (item === rule ? { ...item, retracted: { why, at: hub.now() } } : item));
+    tellUser(hub, issue.id, `오너가 규칙 ${id} 을(를) 거뒀습니다: ${cut(rule.text, 120)}`, why);
+    const closed = dropFindings(hub, me.id, id);
+    if (closed.length) notes.push(`${id} 를 어겼다는 지적 ${closed.map(tag).join(', ')} 도 닫았으니 resolved 에 적지 마세요`);
+    // 배정 글을 아직 받지 않은 배정에는 거둔 규칙이 나가지 않는다
+    const holding = descendantsOf(hub, me.id).filter((item) => item.role !== 'verifier' && isActive(item) && item.rules.includes(id) && !pending(hub, item.id).some((entry) => entry.kind === 'assign'));
+    if (holding.length) notes.push(`${holding.map((item) => `#${item.id} ${item.name}(${LABEL[item.status]})`).join(', ')} 은 이미 ${id} 를 받았습니다. 그대로 두어도 보고까지 이어지지만, 하던 일이 달라져야 하면 edit_assignment 로 알리세요`);
+  }
+  return { rules, notes };
+}
+
+// 담당과 작업자의 result, cause, afterRestart 가 서로 맞는지. 위에서는 이 갈래로 다음에 할 일을 정한다
+function checkCause({ role }, { result, cause, afterRestart }) {
+  const list = Object.entries(CAUSES).map(([key, { name }]) => `${key}(${name})`).join(', ');
+  if (result === 'done' && afterRestart) throw new RuleError('재시작 뒤에 할 일이 남았으면 끝냄(done)이 아닙니다. result 를 partial, cause 를 restart 로 적으세요. 적용만 재시작을 기다리고 남은 일이 없으면 afterRestart 를 빼고, 재시작해야 적용된다고 summary 에 적으세요');
+  if (result === 'done' && cause) throw new RuleError('끝냄(done)이면 cause 를 빼세요. 남은 일이 있으면 result 를 partial 이나 blocked 로 적으세요');
+  if (result !== 'done' && !cause) throw new RuleError(`cause: ${result} 로 보고할 때는 까닭의 갈래를 고르세요: ${list}. 여럿이면 앞의 것을 고르고, 자세한 까닭은 summary 에 적으세요`);
+  if (afterRestart && cause !== 'restart') throw new RuleError(`afterRestart 를 적었는데 cause 가 ${cause} 입니다. 재시작해야 이어 할 수 있으면 cause 를 restart 로 고치고, 아니면 afterRestart 를 빼세요`);
+  if (role === 'lead' && cause === 'restart' && !afterRestart) throw new RuleError('cause 가 restart 인데 afterRestart 가 없습니다. 재시작이 필요한 까닭(why)과 재시작 뒤에 할 일(todo)을 적으세요. 재시작할 필요가 없으면 cause 를 맞는 갈래로 고치세요');
+}
+
 const HANDLERS = {
   find_issues: ({ hub, issue }, { query }) => findIssues(hub, issue, query),
   project_status: ({ hub, issue, project }, { issue: id }) => (id === undefined ? projectText(hub, project, issue.id) : issueText(hub, project, id, issue.id)),
 
-  save_issue({ hub, me, run, issue }, args) {
+  save_issue(ctx, args) {
+    const { hub, me, run, issue } = ctx;
     if (args.sameAs) return mergeInto(hub, { issue, root: me, targetId: args.sameAs });
     let rules = issue.rules;
     for (const rule of args.rules ?? []) {
       if (rule.id) {
         if (!rules.some((item) => item.id === rule.id)) throw new RuleError(`없는 규칙 번호입니다: ${rule.id}. 새 규칙이면 id 를 빼세요`);
+        if (retractedIn(issue, [rule.id]).length) throw new RuleError(`${rule.id} 은 거둔 규칙이라 고칠 수 없습니다. 다시 필요하면 id 를 빼고 새 규칙으로 적으세요`);
         rules = rules.map((item) => (item.id === rule.id ? { ...item, ...rule } : item));
       } else rules = [...rules, { id: nextRuleId(rules), kind: rule.kind, text: rule.text }];
     }
+    if (args.testAsked && !userSaid(hub, issue, args.testAsked)) throw new RuleError(`testAsked: ${args.testAsked} 은 이 문제에서 받은 사용자의 말이 아닙니다. 검증을 요청한 [사용자 · M12] 의 M12 나 [답 Q3 · 사용자] 의 Q3 을 적으세요. 사용자가 직접 요청하지 않았으면 빼세요`);
+    const retracted = retractRules(ctx, rules, args.retract ?? []);
+    rules = retracted.rules;
     if (args.level && args.level !== issue.level && !args.levelReason) throw new RuleError('단계를 고른 이유(levelReason)를 적으세요');
     hub.store.update('issues', issue.id, {
       title: args.title, rules, repro: args.repro ? { ...issue.repro, ...args.repro } : undefined, tried: args.tried ? [...issue.tried, ...args.tried] : undefined,
       level: args.level, level_reason: args.levelReason, updated_at: hub.now(),
     });
     hub.touch(run.issue_id);
-    return `저장했습니다. 규칙: ${rules.map((rule) => `${rule.id} ${rule.text}`).join(' / ') || '없음'}`;
+    const saved = [`저장했습니다. 규칙: ${liveRules({ rules }).map((rule) => `${rule.id} ${rule.text}`).join(' / ') || '없음'}`, ...retracted.notes].join('\n');
+    return `${saved}${args.testAsked ? `\n\n${args.testAsked} 의 검증 요청을 적었습니다. 이 요청의 검증 횟수는 처음부터 셉니다.\n${testSteps}` : ''}`;
   },
 
   split_issue: ({ hub, me, issue }, args) => splitOff(hub, { ...args, issue, root: me }),
@@ -218,21 +286,22 @@ const HANDLERS = {
   propose_plan(ctx, args) {
     const { hub, me, run } = ctx;
     if (args.text.trim().split('\n').length > 10) throw new RuleError('계획은 10줄 이내로 줄이세요');
-    if (!ctx.issue.rules.length) throw new RuleError('먼저 save_issue 로 지킬 규칙을 적으세요');
+    if (!liveRules(ctx.issue).length && writesOf(args.assignments).length) throw new RuleError(NO_RULES);
     const assignments = checkAssignments(ctx, args.assignments);
-    if (args.level === 'L2' && manyLeads([...assignments, ...activeLeads(hub, me.id)])) throw new RuleError(L2_ONE);
+    if (args.level === 'L2' && manyLeads([...assignments, ...activeLeads(hub, me.id)])) throw new RuleError(oneLead('L2'));
     const paths = [...new Set(assignments.flatMap((item) => item.paths))];
-    const risk = NO_RISK.test(args.risk?.trim() ?? '') ? null : args.risk.trim();
+    const text = args.text.trim();
+    // 위험을 빠뜨린 것 같으면 여기서 되묻는다. 아래에서 앞의 카드를 거두기 전이어야 한다
+    const { risk, record, note } = weighPlan(hub, me, { text, assignments, given: NO_RISK.test(args.risk?.trim() ?? '') ? null : args.risk.trim(), noRisk: args.noRisk });
     // 같은 곳을 고치는 앞의 계획은 대신하고, 다른 곳의 계획은 그대로 답을 기다리게 둔다
     const cards = pendingOf(hub, me.id).filter((card) => card.kind === 'plan');
     const same = cards.filter((card) => !paths.length || !card.body.paths.length || overlaps(card.body.paths, paths));
     for (const card of same) hub.store.update('approvals', card.id, { status: 'withdrawn', decided_at: hub.now() });
-    const text = args.text.trim();
-    const request = { assignment: me, run, title: `${args.level} 계획`, body: { level: args.level, reason: args.reason, text: risk ? `${text}\n\n**위험**: ${risk}` : text, risk, paths, assignments } };
+    const request = { assignment: me, run, title: `${args.level} 계획`, body: { level: args.level, reason: args.reason, text: risk ? `${text}\n\n**위험**: ${risk}` : `${text}${note}`, risk, paths, assignments, ...record } };
     const kept = cards.length > same.length ? ' 다른 곳을 고치는 앞의 계획은 그대로 승인을 기다립니다.' : '';
-    if (!risk) return `계획을 대화에 남기고 바로 시작했습니다.${kept} ${created(hub, startPlan(hub, request), assignments)}`;
+    if (!risk) return `계획을 대화에 남기고 바로 시작했습니다.${kept} ${created(hub, startPlan(hub, request), assignments)}${stepsFor(hub, assignments)}`;
     requestApproval(hub, { ...request, kind: 'plan' });
-    return `위험이 있는 계획이라 사용자에게 물었습니다.${kept} 승인되면 적은 배정이 바로 시작됩니다. ${END_TURN}`;
+    return `위험이 있는 계획이라 사용자에게 물었습니다.${kept} 승인되면 적은 배정이 바로 시작됩니다. ${END_TURN}${stepsFor(hub, assignments)}`;
   },
 
   propose_agent({ hub, me, project }, args) {
@@ -331,14 +400,14 @@ const HANDLERS = {
   },
 
   delegate(ctx, { assignments }) {
-    if (ctx.me.role === 'owner' && !ctx.issue.level) throw new RuleError('먼저 save_issue 로 규칙과 단계(level)를 정하세요');
+    if (ctx.me.role === 'owner' && !ctx.issue.level) throw new RuleError('먼저 save_issue 로 단계(level)를 정하세요. 파일을 고칠 일이면 규칙도 적으세요');
     const list = checkAssignments(ctx, assignments);
     return ctx.me.role === 'owner' ? ownerDelegate(ctx, list) : leadDelegate(ctx, list);
   },
 
   answer({ hub, me }, { id, answer, basis }) {
     const words = me.role === 'owner' && askedToUser(hub, me.issue_id).find((question) => question.id === parseTag(id));
-    if (words) { closeByWords(hub, words, answer); return '사용자의 말을 답으로 적고 질문을 닫았습니다. 카드의 규칙에도 넣었습니다'; }
+    if (words) { closeByWords(hub, words, answer); return `사용자의 말을 답으로 적고 질문을 닫았습니다. 이 답은 ${ANSWERED}`; }
     const item = askedTo(hub, me.id).find((question) => question.id === parseTag(id));
     if (!item) throw new RuleError(`${id} 는 아래에서 온 열린 질문이 아닙니다`);
     answerItem(hub, item, `${answer} (근거: ${basis})`, me.name);
@@ -356,6 +425,7 @@ const HANDLERS = {
     const { hub } = ctx;
     const target = child(ctx, id);
     if (target.status !== 'reported') throw new RuleError(`#${id} 은 '${LABEL[target.status]}' 상태라 되돌려 보낼 수 없습니다${target.status === 'failed' ? '. 다시 하려면 delegate 로 새로 맡기고, 아니면 위에 알리세요' : ''}`);
+    checkPresent(hub, target.agent_id);
     // 다른 문제의 지시로 이 문제의 배정 하나만 되살아났을 때다. 되살리라고 한 것이 아니면 보고해 둔 일도 다시 시키지 않는다
     if (ctx.me.role === 'owner' && heldByUser(hub, target)) throw new RuleError(`#${id} 이 보고한 뒤 사용자가 이 문제를 통째로 멈췄습니다. 사용자가 새로 지시하기 전에는 다시 시킬 수 없습니다. 이대로 괜찮으면 accept 하고, 아니면 ask_user 로 물으세요`);
     // 옛 코드로 도는 허브에서 다시 시키면 같은 곳에서 또 막혀 보고와 되돌려 보내기만 되풀이된다
@@ -371,7 +441,7 @@ const HANDLERS = {
     if (!descendantsOf(hub, me.id).some((item) => item.id === id)) throw new RuleError(`#${id} 은 아래 배정이 아닙니다`);
     const report = lastReport(hub, id);
     if (!report) throw new RuleError(`#${id} 은 아직 보고하지 않았습니다`);
-    return `${reportText(hub, report)}\n\n[원문]\n${JSON.stringify(report.body, null, 1)}`;
+    return `${reportText(hub, report, { guide: childrenOf(hub, me.id).some((item) => item.id === id) })}\n\n[원문]\n${JSON.stringify(report.body, null, 1)}`;
   },
 
   suggest_memory: ({ hub, ...ctx }, { items }) => suggest(hub, ctx, items),
@@ -388,7 +458,8 @@ const HANDLERS = {
     if (left.length && !hub.store.one("SELECT 1 AS x FROM calls WHERE run_id = ? AND tool = 'report' AND instr(result_json, ?) > 0", run.id, UNLEFT)) throw new RuleError(`${UNLEFT}: ${left.map((item) => `#${item.assignment_id} ${flat(item.body.afterRestart.todo)}`).join(' / ')}. delegate 에 afterRestart 를 적어 맡기고 턴을 끝내세요. 이제 할 필요가 없으면 report 를 그대로 다시 부르세요`);
     settleLeft(hub, left);
     if (args.afterRestart && args.result === 'blocked') throw new RuleError('막힘(blocked)으로 보고하면 고친 것이 프로젝트 폴더에 합쳐지지 않을 수 있어 재시작해도 적용되지 않습니다. result 를 partial 로 적으세요');
-    if (args.afterRestart && !needsRestart(hub, me, project, args.changedFiles)) throw new RuleError('허브는 이미 폴더에 있는 코드로 돌고 있어 재시작해도 달라질 것이 없습니다. 기다리지 말고 지금 이어서 하세요. 그래도 안 되면 afterRestart 를 빼고, 본 것과 까닭을 적어 보고하세요');
+    if (me.role !== 'owner') checkCause(me, args);
+    if (args.afterRestart && !needsRestart(hub, me, project, args.changedFiles)) throw new RuleError('허브는 이미 폴더에 있는 코드로 돌고 있어 재시작해도 달라질 것이 없습니다. 기다리지 말고 지금 이어서 하세요. 그래도 안 되면 afterRestart 를 빼고 cause 를 맞는 갈래(없으면 other)로 고친 뒤, 본 것과 까닭을 summary 에 적어 보고하세요');
     const cards = pendingOf(hub, me.id);
     const waiting = cards.find((item) => item.kind === 'danger');
     if (waiting) throw new RuleError(`사용자 확인을 기다리는 명령이 있습니다: ${waiting.body.command}. 보고하지 말고 턴을 끝내세요. 답이 오면 허브가 깨웁니다`);

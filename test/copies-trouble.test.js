@@ -258,7 +258,7 @@ test('문제를 완료하면 합친 사본은 지우고, 합치지 않은 내용
   h.edit(a, 'a.txt', line(2, '가')); h.edit(b, 'b.txt', '못 끝냄\n');
   await assert.rejects(removeCopy(h.hub, h.project, h.copy(b).name), /일하거나 합치는 중인 사본은 지울 수 없습니다/);
   await h.finish(a);
-  await h.stopTurn(b, { result: 'blocked' });
+  await h.stopTurn(b, { result: 'blocked', cause: 'other' });
   assert.deepEqual([h.status(b), h.read('b.txt')], ['reported', 'b\n']);
   assert.match(h.report(b).files.unmerged.why, /막힘으로 보고해/);
   for (const item of [a, b]) h.ok(root, 'accept', { id: item });

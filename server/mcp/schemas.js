@@ -1,11 +1,18 @@
 // 허브 도구의 모양(6장, 부록 B). 형식이 틀리면 고칠 곳을 짚어 바로 돌려준다.
 import { CLAIMABLE } from '../core/evidence.js';
-import { SUMMARY_LIMIT } from '../core/prompt.js';
+import { CAUSES, SUMMARY_LIMIT } from '../core/prompt.js';
+
+// 단계를 나누는 기준. 도구 설명과 허브의 거절 글이 함께 쓰고, prompts/owner.md 에도 같은 말로 적는다(test/read-only-leads.test.js 가 견준다)
+export const LEVELS = { L0: '파일을 고치지 않는 답변과 조사', L1: '담당 한 명이 고치는 작은 일', L2: '담당 한 명이 고치는 큰 일', L3: '담당 여럿이 고치는 일' };
+export const LEVEL_COUNT = '담당 수는 파일을 고치는 담당만 진행 중인 담당까지 세고, 배정 수는 단계를 바꾸지 않는다';
+const levelText = (...names) => `${names.map((name) => `${name} ${LEVELS[name]}`).join(' / ')}. ${LEVEL_COUNT}`;
 
 const text = (description, extra = {}) => ({ type: 'string', minLength: 1, description, ...extra });
 const list = (items, description, extra = {}) => ({ type: 'array', items, description, ...extra });
 const object = (properties, required = [], extra = {}) => ({ type: 'object', properties, required, additionalProperties: false, ...extra });
 const number = (description) => ({ type: 'integer', description });
+// 나중에 더한 필수 칸. 그 전에 시작한 세션은 이 칸을 모르므로, 모델에게는 필수로 보이되 빠져도 받는다. 심볼이라 MCP 로 나가는 모양에는 없다
+const ADDED = Symbol('나중에 더한 필수 칸');
 
 const question = object({
   text: text('물을 것 한 문장'), why: text('왜 애매한지'), options: list(text('선택지'), '선택지. 추천을 맨 앞에', { minItems: 2, maxItems: 5 }),
@@ -33,10 +40,17 @@ const reportFields = (role) => ({
   resolved: list(object({ id: text('Q3, U4, V5'), by: text('무엇으로 해결했는지') }, ['id', 'by']), '아래에서 올라온 미확인·질문·검증 지적 중 해결한 것'),
 });
 
+// 받는 쪽이 할 일이 갈래마다 다르다(core/prompt.js 의 CAUSES). 꼭 골랐는지는 result 와 함께 봐야 해서 handlers.js 가 본다
+const cause = (role) => ({
+  type: 'string', enum: Object.keys(CAUSES),
+  description: `result 가 partial 이나 blocked 면 꼭 고르고, done 이면 뺀다. restart=허브(PGAH 서버)를 재시작해야 이어 할 수 있음(${role === 'lead' ? 'afterRestart 도 적는다' : '까닭과 재시작 뒤에 할 일은 summary 에'}), repeat=고친 것 없이 같은 명령이 두 번 실패함, decision=위에서 정해 주어야 함, file=다른 배정이 고치는 파일이라 못 고침, other=그 밖. 여럿이면 앞의 것. 자세한 까닭과 남은 일은 summary 에 적는다`,
+});
+
 const report = (role) => ({
   description: '위로 보고하고 배정을 마친다. 끝나면 반드시 부른다. 고칠 것이 있으면 같은 턴에서 다시 불러 바꿀 수 있다.',
   inputSchema: object({
     ...reportFields(role),
+    cause: cause(role),
     changedFiles: list(text('경로'), '바꾼 파일. 없으면 빈 배열'),
     checks: list(object({
       id: text('배정에 적힌 번호. 스스로 더한 확인은 새 번호'), what: text('스스로 더한 확인이면 무엇인지'),
@@ -46,7 +60,7 @@ const report = (role) => ({
     questions: list(question, '일을 막지는 않지만 정해야 할 것'),
     ...(role === 'lead' && {
       afterRestart: object({ why: text('재시작이 필요한 까닭 한 문장. 사용자가 알아들을 쉬운 말로', { maxLength: 200 }), todo: text('재시작 뒤에 할 일과 확인할 명령') }, ['why', 'todo'],
-        { description: '사용자가 이 허브(PGAH 서버)를 재시작해야만 이어 할 수 있는 일이 남았을 때만 적는다. 프로젝트의 앱이나 개발 서버를 다시 켜는 것은 해당하지 않는다. 지금 할 수 있는 일은 모두 마치고 result 를 partial 로 적는다. 남은 일은 오너가 이어받아, 재시작되면 저절로 시작하게 한다' }),
+        { description: '사용자가 이 허브(PGAH 서버)를 재시작해야만 이어 할 수 있는 일이 남았을 때만 적는다. 프로젝트의 앱이나 개발 서버를 다시 켜는 것은 해당하지 않는다. 지금 할 수 있는 일은 모두 마치고 result 는 partial, cause 는 restart 로 적는다. 남은 일은 오너가 이어받아, 재시작되면 저절로 시작하게 한다' }),
     }),
   }, ['result', 'summary', 'changedFiles', 'checks', 'unverified']),
 });
@@ -61,11 +75,13 @@ const ownerReport = {
 };
 
 const verifierReport = {
-  description: '검증 결과를 적고 마친다. 규칙은 빠짐없이 적고, 지적은 확실한 것만 적는다. 없으면 빈 배열.',
+  description: '검증 결과를 적고 마친다. 규칙은 빠짐없이 판단하되 지킨 것은 kept 에 번호만 적는다. 지적은 확실한 것만 적고, 없으면 빈 배열.',
   inputSchema: object({
-    rules: list(object({ id: text('R1'), kept: { type: 'string', enum: ['yes', 'no', 'unknown'], description: '지킴 / 어김 / 읽어서는 알 수 없음' }, why: text('판단한 근거 한 줄') }, ['id', 'kept', 'why']), '규칙마다 하나씩'),
+    kept: list(text('R1'), '지킨 규칙의 번호만'),
+    // 앞 버전에서 시작한 검증자는 지킨 규칙(yes)도 여기에 적는다
+    rules: list(object({ id: text('R1'), kept: { type: 'string', enum: ['no', 'unknown', 'yes'], description: '어김 / 읽어서는 알 수 없음 / 지킴(지킨 것은 여기 말고 위의 kept 에)' }, why: text('판단한 근거 한 줄') }, ['id', 'kept', 'why']), '어겼거나 읽어서 알 수 없는 규칙만 하나씩. 없으면 뺀다'),
     findings: list(object({ rule: text('어긴 규칙 번호. 보고가 사실과 다른 것이면 뺀다'), file: text('파일'), what: text('무엇이 잘못됐는지 한두 문장', { maxLength: 300 }), repro: text('보고의 어느 말이 무엇과 다른지. rule 이 없으면 꼭 적는다', { maxLength: 300 }) }, ['what']), '규칙을 어긴 것과 보고가 사실과 다른 것만'),
-  }, ['rules', 'findings']),
+  }, ['findings']),
 };
 
 const DEFINITIONS = {
@@ -74,11 +90,14 @@ const DEFINITIONS = {
     description: '문제 카드를 채우거나 고친다. 적은 칸만 바뀐다. 기존 문제의 증상이나 결과를 다시 말한 것이면 sameAs 에 그 번호를 적어 그쪽으로 옮긴다. 새 기능은 옮기지 않는다.',
     inputSchema: object({
       title: text('제목. 40자 안팎', { maxLength: 60 }),
-      rules: list(object({ id: text('고칠 규칙이면 R1. 새 규칙이면 뺀다'), kind: { type: 'string', enum: ['must', 'mustNot', 'protect'], description: '해야 하는 것 / 하면 안 되는 것 / 건드리면 안 되는 것' }, text: text('규칙. 이 글만 읽는 검증자도 알아듣게 대상과 기준을 적는다. 예: discounted 의 결과는 1원 아래를 버린 정수다') }, ['kind', 'text']), '더하거나 고칠 규칙'),
+      rules: list(object({ id: text('고칠 규칙이면 R1. 새 규칙이면 뺀다'), kind: { type: 'string', enum: ['must', 'mustNot', 'protect'], description: '해야 하는 것 / 하면 안 되는 것 / 건드리면 안 되는 것' }, text: text('규칙. 이 글만 읽는 검증자도 알아듣게 대상과 기준을 적는다. 예: discounted 의 결과는 1원 아래를 버린 정수다') }, ['kind', 'text']), '더하거나 고칠 규칙. 앞으로 지킬 것만 적는다'),
+      retract: list(object({ id: text('R1'), why: WHY }, ['id', 'why']), '거둘 규칙. 잘못 적었거나 사용자가 바꾼 것만. 거두면 되살릴 수 없고 번호도 다시 쓰지 않는다'),
       repro: object({ where: text('어디서'), environment: text('어떤 실행 환경'), since: text('언제부터'), frequency: text('항상·가끔') }),
       tried: list(object({ what: text('시도한 것'), revertedWhy: text('되돌린 이유') }, ['what']), '시도한 것'),
-      level: { type: 'string', enum: ['L0', 'L1', 'L2', 'L3'], description: 'L0 답변 / L1 한 영역의 작은 수정 / L2 한 영역을 나눔 / L3 여러 영역' },
-      levelReason: text('이 단계를 고른 이유 한 줄'), sameAs: number('같은 문제의 번호'),
+      level: { type: 'string', enum: ['L0', 'L1', 'L2', 'L3'], description: levelText('L0', 'L1', 'L2', 'L3') },
+      levelReason: text('이 단계를 고른 이유 한 줄'),
+      testAsked: text('사용자가 테스트 담당의 검증을 직접 요청했을 때만, 그 말의 번호. [사용자 · M12] 의 M12, 물어서 받은 답이면 Q3. 적으면 검증을 맡기고 다시 확인하는 절차를 돌려준다'),
+      sameAs: number('같은 문제의 번호'),
     }),
   },
   split_issue: {
@@ -89,11 +108,12 @@ const DEFINITIONS = {
     }, ['message', 'title']),
   },
   propose_plan: {
-    description: 'L2·L3 계획을 올린다. risk 를 빼면 묻지 않고 바로 시작하고 계획은 대화에 알린다. risk 를 적으면 사용자의 승인을 받은 뒤 시작한다. 어느 쪽이든 assignments 가 저절로 시작되므로 delegate 를 다시 부르지 않는다. L2 는 담당 한 명에게만 맡기고, 따로 할 수 있는 일이면 배정을 여러 개로 적어 함께 돌린다. 작업자로 나누기는 계획 글에 적는다. 다른 배정이 도는 중에도 올릴 수 있고, 고칠 경로가 겹쳐도 바로 시작한다. 같은 파일은 허브가 차례로 고치게 한다. 올린 뒤 턴을 끝낸다.',
+    description: 'L2·L3 계획을 올린다. risk 를 빼면 묻지 않고 바로 시작하고 계획은 대화에 알린다. risk 를 적으면 사용자의 승인을 받은 뒤 시작한다. 어느 쪽이든 assignments 가 저절로 시작되므로 delegate 를 다시 부르지 않는다. 따로 할 수 있는 일이면 같은 담당에게도 배정을 여러 개로 적어 함께 돌린다. 읽기만 하는 조사는 계획 없이 delegate 로 맡긴다. 작업자로 나누기는 계획 글에 적는다. 다른 배정이 도는 중에도 올릴 수 있고, 고칠 경로가 겹쳐도 바로 시작한다. 같은 파일은 허브가 차례로 고치게 한다. 올린 뒤 턴을 끝낸다.',
     inputSchema: object({
-      level: { type: 'string', enum: ['L2', 'L3'] }, reason: text('이 단계인 이유 한 줄'),
+      level: { type: 'string', enum: ['L2', 'L3'], description: levelText('L2', 'L3') }, reason: text('이 단계인 이유 한 줄'),
       text: text('사용자가 읽는 계획. 개발 지식 없이도 이해할 쉬운 말로 10줄 이내: 무엇이 달라지는지, 누가 무엇을 하는지, 어떻게 확인하는지'),
       risk: text('잘되던 기능이 안 되거나 오류가 날 위험이 있을 때만 적는다. 무엇이 왜 망가질 수 있는지 쉬운 말로. 도구나 명령을 쓴다는 것, 고칠 파일이 많다는 것만으로는 위험이 아니다. 없으면 뺀다'),
+      noRisk: text('허브가 위험해 보이는 일이 있다고 되물었는데 위험이 없을 때만 적는다. 왜 없는지 사용자도 알아들을 쉬운 말로 한 문장. 계획과 함께 남는다', { maxLength: 300 }),
       assignments: list(assignment('담당 이름', LATER), '시작할 배정', { minItems: 1 }),
     }, ['level', 'reason', 'text', 'assignments']),
   },
@@ -149,8 +169,9 @@ const DEFINITIONS = {
     inputSchema: object({
       items: list(object({
         kind: { type: 'string', enum: ['rule', 'fact'], description: 'rule=이 영역에서 늘 지킬 것(사용자가 앞으로도 그렇게 하라고 한 것), fact=코드를 읽어 알아낸 것' }, text: text('한 문장. 줄 번호는 쓰지 않는다', { maxLength: 200 }),
+        why: text('왜 앞으로 쓸모 있는지 한 문장. 개발을 모르는 사용자가 이것만 읽고 기억할지 정하니, 모르면 무엇이 잘못되는지를 쉬운 말로 적고 파일·코드 이름은 쓰지 않는다', { maxLength: 200 }),
         where: list(text('src/cart.js: cartTotal, useCart'), '근거가 되는 파일과 그 안의 심볼 이름. fact 는 꼭 적는다'),
-      }, ['kind', 'text']), '제안할 기억', { minItems: 1, maxItems: 5 }),
+      }, ['kind', 'text', 'why'], { [ADDED]: ['why'] }), '제안할 기억', { minItems: 1, maxItems: 5 }),
     }, ['items']),
   },
   find_memory: { description: '내 기억에서 찾는다. 배정에 적힌 것 말고 더 있을 때 쓴다.', inputSchema: object({ query: text('찾을 낱말') }, ['query']) },
@@ -174,7 +195,7 @@ export function toolsForRole(role, usable = [], memory = false) {
   return ROLE_TOOLS[role].filter((name) => (name !== 'use_tool' || usable.length) && (name !== 'find_memory' || memory)).map((name) => {
     if (name === 'report') return { name, ...({ owner: ownerReport, verifier: verifierReport }[role] ?? report(role)) };
     if (name === 'delegate') return {
-      name, description: `${role === 'owner' ? '담당' : '작업자'}에게 배정 여러 개를 한 번에 만든다. 만들면 바로 시작한다. ${role === 'owner' ? '같은 담당에게 여러 개를 맡겨도 되고, 앞 배정이 진행 중이어도 덧붙일 수 있다. ' : ''}고칠 경로가 겹쳐도 함께 돌고, 같은 파일만 먼저 고친 쪽이 끝난 뒤에 고친다. 맡긴 뒤 턴을 끝낸다.`,
+      name, description: `${role === 'owner' ? '담당' : '작업자'}에게 배정 여러 개를 한 번에 만든다. 만들면 바로 시작한다. ${role === 'owner' ? '같은 담당에게 여러 개를 맡겨도 되고, 앞 배정이 진행 중이어도 덧붙일 수 있다. 읽기만 하는 조사(readOnly)는 단계와 상관없이 규칙이나 계획 없이 여러 담당에게 바로 맡길 수 있다. ' : ''}고칠 경로가 겹쳐도 함께 돌고, 같은 파일만 먼저 고친 쪽이 끝난 뒤에 고친다. 맡긴 뒤 턴을 끝낸다.`,
       inputSchema: object({ assignments: list(role === 'owner' ? assignment('담당 이름', LATER) : assignment('작업자 이름(새로 짓는다)'), '배정', { minItems: 1 }) }, ['assignments']),
     };
     if (name === 'use_tool') return { ...DEFINITIONS.use_tool, name, description: `${DEFINITIONS.use_tool.description}\n${usable.map((tool) => `- ${tool.name}: ${tool.purpose}${tool.input ? ` / 입력: ${tool.input}` : ''}`).join('\n')}` };
@@ -224,7 +245,7 @@ export function validate(schema, value, at = '') {
     return value.flatMap((item, index) => validate(schema.items, item, `${at}[${index}]`));
   }
   if (schema.type === 'object') {
-    const missing = schema.required.filter((key) => value[key] === undefined || value[key] === null).map((key) => `${at ? `${at}.` : ''}${key}: 꼭 필요합니다`);
+    const missing = schema.required.filter((key) => (value[key] === undefined || value[key] === null) && !schema[ADDED]?.includes(key)).map((key) => `${at ? `${at}.` : ''}${key}: 꼭 필요합니다`);
     const errors = Object.entries(value).flatMap(([key, item]) => {
       const path = `${at ? `${at}.` : ''}${key}`;
       if (!schema.properties[key]) return [`${path}: 없는 칸입니다(${Object.keys(schema.properties).join(', ')})`];

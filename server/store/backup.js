@@ -1,5 +1,6 @@
 // 자료의 사본. DB 구조가 바뀌기 직전에 data/backups/ 에 남기고(db.js), 새 코드가 켜지는지 볼 때도 쓴다(scripts/check.js).
 // 태그 업데이트의 백업은 scripts/update.js 가 따로 만든다. 이름이 v 로 이어지면 그쪽, db 로 이어지면 여기서 만든 것이고 함께 센다.
+// 하루 한 번의 백업(daily)은 daily.js 가, 복구하기 전의 자료(before)는 restore.js 가 만들고 저마다 따로 센다. 그래서 서로 밀어내지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +8,26 @@ import { DatabaseSync } from 'node:sqlite';
 const NAME = /^\d{8}-\d{6}-(v|db)/;
 const KEEP = 5;
 const UNUSED = '구조가 바뀌지 않았습니다.txt';
+const KINDS = { v: 'update', db: 'db', daily: 'daily', before: 'before' };
+const BUSY = ['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'];
+
+const stampOf = (at) => new Date(at).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+// 백업 폴더의 이름에서 { name, at, kind }. 백업이 아니면 null
+export function readName(name) {
+  const [, year, month, day, hour, minute, second, kind] = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(v|db|daily|before)/.exec(name) ?? [];
+  return year ? { name, at: Date.UTC(year, month - 1, day, hour, minute, second), kind: KINDS[kind] } : null;
+}
+// 아직 없는 이름. 같은 초에 만든 것이 있으면 그 뒤의 초로 적는다
+export function freshName(root, kind, at = Date.now()) {
+  for (let time = at; ; time += 1000) { const name = `${stampOf(time)}-${kind}`; if (!fs.existsSync(path.join(root, name))) return name; }
+}
+// 백신이나 다른 프로그램이 잠깐 쥐고 있으면 조금 기다리며 다시 옮긴다. 그동안 멈추므로 서버의 일에는 쓰지 않는다
+export function move(from, to, rename = fs.renameSync) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  for (let turn = 1; ; turn += 1) {
+    try { rename(from, to); return; } catch (error) { if (!BUSY.includes(error.code) || turn >= 15) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+  }
+}
 
 const folderOf = (file) => path.join(path.dirname(file), 'backups');
 // 오래된 것부터
@@ -22,8 +43,7 @@ export function copyDb(from, to) {
 
 // 구조 번호 version 인 DB 와 담당 파일을 남기고 그 폴더를 돌려준다
 export function backUp(file, version) {
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-  const folder = path.join(folderOf(file), `${stamp}-db${version}`);
+  const folder = path.join(folderOf(file), `${stampOf(Date.now())}-db${version}`);
   const agents = path.join(path.dirname(file), 'agents');
   try {
     remove(folder);

@@ -28,7 +28,7 @@ export async function lead(api) {
   if (/재시작 뒤에 이어서 하는 일/.test(api.prompt)) { log('after'); return void await api.tool('report', report); }
   log('lead');
   await api.edit('server/core/new-note.js', 'export const note = 1;');
-  const { isError, text } = await api.tool('report', { ...report, result: 'partial', summary: '고침', changedFiles: ['server/core/new-note.js'], afterRestart: { why: '고친 허브 코드가 재시작해야 적용됨', todo: '확인' } });
+  const { isError, text } = await api.tool('report', { ...report, result: 'partial', cause: 'restart', summary: '고침', changedFiles: ['server/core/new-note.js'], afterRestart: { why: '고친 허브 코드가 재시작해야 적용됨', todo: '확인' } });
   if (isError) log('refused ' + text);
 }`;
 

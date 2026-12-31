@@ -1,6 +1,6 @@
 // 준비된 배정을 바로 시작한다. 동시 실행 수는 제한하지 않고, 맡은 경로가 겹쳐도 함께 돈다. 아래 이유가 있을 때만 기다리게 한다(7장).
 import { childrenOf, isActive, labelsOf } from './states.js';
-import { WAIT, limitFor, waitOf } from './limits.js';
+import { CLI, WAIT, cliHold, limitFor, tellCli, waitOf } from './limits.js';
 import { modelFor } from './models.js';
 import { seatHold } from './seats.js';
 import { launch, sessionHolder } from './runs.js';
@@ -24,7 +24,7 @@ function holdOf(hub, assignment, issue, pick) {
   const busy = hub.store.one("SELECT a.id FROM runs r JOIN assignments a ON a.id = r.assignment_id WHERE r.status IN ('starting', 'running') AND (a.id = ? OR (a.issue_id = ? AND a.agent_id = ? AND a.status <> 'running') OR (a.parent_id = ? AND a.status = 'cancelled'))", assignment.id, issue.id, assignment.agent_id, assignment.role === 'lead' ? assignment.id : null)
     ?? sessionHolder(hub, assignment, pick.provider);
   if (busy) return { hold: 'session', hold_ref: busy.id };
-  return copyHold(hub, assignment, hub.store.get('projects', issue.project_id)) ?? seatHold(hub, assignment) ?? hub.runner.blocked?.() ?? null; // 도구 검사 없이 돌리지 않는다
+  return copyHold(hub, assignment, hub.store.get('projects', issue.project_id)) ?? seatHold(hub, assignment) ?? hub.runner.blocked?.(pick.provider) ?? null; // 도구 검사 없이 돌리지 않고, 새 버전의 CLI 는 점검한 뒤에 돌린다
 }
 
 export function schedule(hub) {
@@ -39,6 +39,8 @@ export function schedule(hub) {
     if (!wait) { launch(hub, hub.store.get('assignments', assignment.id), issue, pick); continue; }
     if (wait.hold !== assignment.hold || (wait.hold_ref ?? null) !== assignment.hold_ref) {
       hub.store.update('assignments', assignment.id, { hold: wait.hold, hold_ref: wait.hold_ref ?? null });
+      const [state, provider] = cliHold(wait.hold);
+      if (state === 'bad') tellCli(hub, issue.id, hub.runner.trouble(provider));
       hub.touch(issue.id);
     }
   }
@@ -93,6 +95,11 @@ export function waitReason(hub, item) {
   if (item.hold === 'model') return { why: '쓸 모델이 정해지지 않음 · 모델을 고르면 시작', by: null, needsMe: true };
   if (item.hold === 'checking') return { why: '도구 검사를 확인하는 중 · 끝나면 시작', by: null, needsMe: false };
   if (item.hold === 'guard') return { why: '도구 검사 코드가 고장 나 시작하지 않음 · data/logs/server.log 를 보고 고친 뒤 재시작', by: null, needsMe: false };
+  const [cli, provider] = cliHold(item.hold);
+  if (cli) {
+    const trouble = cli === 'bad' && hub.runner.trouble?.(provider); // 서버를 다시 켰으면 아직 없다. 다시 점검하는 중이다
+    return { why: trouble ? CLI.bad(trouble) : CLI.check(provider), by: null, needsMe: Boolean(trouble) };
+  }
   if (item.hold === 'copy') return { why: '일할 사본을 준비하는 중 · 끝나면 바로 시작', by: null, needsMe: false };
   if (item.hold === 'nocopy') return { why: `사본에서 시작하지 못함(${copyOf(hub, item)?.why}) · 잠시 뒤 저절로 다시 해 봄. 풀리지 않으면 설정에서 사본 방식을 끌 수 있음`, by: null, needsMe: false };
   if (item.hold === 'merge') return { why: copyOf(hub, item)?.why ?? '고친 것을 프로젝트 폴더에 합치는 중 · 끝나면 보고가 나감', by: null, needsMe: false };

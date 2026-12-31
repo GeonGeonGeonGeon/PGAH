@@ -14,7 +14,7 @@ import { projectText } from '../server/core/overview.js';
 
 const WHY = '고친 허브 코드가 재시작해야 적용됨';
 const LATER = { why: WHY, todo: '새 코드로 도는지 확인' };
-const partial = (extra = {}) => done('고쳤고 재시작이 남음', { result: 'partial', afterRestart: LATER, ...extra });
+const partial = (extra = {}) => done('고쳤고 재시작이 남음', { result: 'partial', cause: 'restart', afterRestart: LATER, ...extra });
 
 // 허브의 코드 흉내. running 은 도는 코드, folder 는 폴더의 코드다
 class Code {
@@ -221,7 +221,7 @@ test('사본에서 고친 허브 코드는 원본에 합친 뒤에 재시작을 
   const { root, ids: [lead] } = await h.give(['고치기']);
   h.refused(lead, 'report', partial({ changedFiles: ['b.txt'] }), /이미 폴더에 있는 코드로/);
   h.edit(lead, 'server/a.js', '2\n');
-  await h.finish(lead, { result: 'partial', changedFiles: ['server/a.js'], afterRestart: LATER });
+  await h.finish(lead, { result: 'partial', cause: 'restart', changedFiles: ['server/a.js'], afterRestart: LATER });
   assert.equal(h.read('server/a.js'), '2\n', '먼저 원본에 합친다');
   assert.deepEqual(h.report(lead).files.restart, { places: [{ area: 'server', id: '1\n' }], left: false });
   h.ok(root, 'accept', { id: lead });

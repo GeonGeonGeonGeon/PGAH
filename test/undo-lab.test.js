@@ -325,8 +325,11 @@ describe('멈춘 뒤의 되돌리기와 넘어오기', { concurrency: 3 }, () =>
     t.diagnostic(`적힌 것(앞, 뒤) ${JSON.stringify(told)}`);
     assert.deepEqual(told[0].filter(([file]) => /[xz].txt/.test(file)).map(([file, , by]) => [file, by]), [['src/a/x.txt', '앞'], ['src/a/z.txt', '앞']]);
     assert.ok(!told[1].some(([file]) => /src.a.[xz].txt/.test(file)), '덮은 쪽의 변경으로는 적지 않는다');
-    await x.opened({ issueId: id });
+    // 정상으로 끝난 배정이 켜 둔 스크립트는 log.txt 를 계속 쓴다. 그 파일만 빼면 나머지는 되돌아간다
+    await x.opened({ issueId: id, skip: ['src/a/log.txt'] });
     assert.deepEqual([x.text('src/a/x.txt'), x.text('src/a/z.txt')], [FIRST, FIRST]);
+    assert.ok(await x.writing('앞'), '스크립트는 아직 쓴다');
+    assert.deepEqual((await x.preview({ issueId: id })).items.map((item) => [item.path, item.state]), [['src/a/log.txt', 'stuck']], '계속 바뀌는 파일이 있어도 미리 보기가 열린다');
   });
 
   for (const behind of [false, true]) {
@@ -434,6 +437,12 @@ describe('멈춘 뒤의 되돌리기와 넘어오기', { concurrency: 3 }, () =>
     const now = () => names.map(x.text);
     assert.deepEqual(await x.changes(id), names.map((file) => [file, 'changed', /src\/a/.test(file) ? '하나' : '둘']));
     assert.deepEqual(now(), made);
+    // 미리 보기가 파일마다 빠지는 것을 알려 준다
+    const shown = (await x.preview({ issueId: id })).items.map((item) => [item.path, item.state, item.out, item.stays, item.choices]).toSorted();
+    assert.deepEqual(shown, names.map((file) => [file, 'ready', { added: file === names[0] ? 0 : 1, removed: 1 }, [], []]));
+    const diff = (file, side) => x.lab.api('/api/undo/preview/diff', { issueId: id, path: file, side });
+    assert.deepEqual([await diff(names[2], 'out'), await diff(names[0], 'out')], [{ before: '하나', after: FIRST }, { before: '새것', after: null }]);
+    await assert.rejects(diff('src/없음.txt', 'out'), /든 파일이 아닙니다/);
     for (const [scope, after] of [
       [{ issueId: id, file: 'src/a/x.txt' }, ['새것', '스크립트', FIRST, '둘']],
       [{ issueId: id, assignmentId: x.find('하나').id }, [null, FIRST, FIRST, '둘']],

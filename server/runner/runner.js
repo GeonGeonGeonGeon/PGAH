@@ -9,7 +9,8 @@ import codex from './adapters/codex.js';
 import fake from './adapters/fake.js';
 import { gitGuard, prepareCopy } from './copies.js';
 import { ENV } from './causes.js';
-import { MEASURE_MS, STALE_WORK_MS, alive, endAllLeft, endLeft, isSameProcess, killTree, readProcesses, startedSince, stopDirs, trackWork } from './processes.js';
+import { Precheck } from './precheck.js';
+import { HELPER, MEASURE_MS, STALE_WORK_MS, alive, commandsOf, endAllLeft, endLeft, isSameProcess, killTree, leftBehind, namesOf, readProcesses, scan, startedSince, stopDirs, trackWork } from './processes.js';
 import { clearTrees, collectLast } from './snapshot.js';
 import { projectServers } from './project-mcp.js';
 import { commandOf } from './shell.js';
@@ -25,6 +26,7 @@ const START_WAIT_MS = 15_000;
 const ONCE_MS = 5 * 60_000;
 const LOOKS = 2; // 남은 명령을 살필 수 없는 PC 에서 이만큼 해 보고 넘어간다
 const LEFT_WAIT_MS = 5 * 60_000; // 남은 명령을 확인할 답이 늦을 때 처음 늦은 때부터 이만큼 기다린다. 업데이트나 검사로 PC 가 바쁜 것은 이 안에 풀리는 것이 보통이다
+const LEFT_LOOK_MS = 15_000; // 일을 마친 뒤 이만큼 간격으로 두 번 살펴, 두 번 다 돌고 있는 명령만 알린다
 
 // 'C:\\허브\\data' 를 명령에 적는 여러 모양. Git Bash 는 /c/… 로도 쓴다. 리눅스에서는 홈 아래에 있기 마련이라 ~/… 로도 쓴다
 const spellings = (dir) => {
@@ -40,24 +42,33 @@ const lastBeat = (file) => { try { return Number(fs.readFileSync(file, 'utf8')) 
 
 export class Runner {
   #watched = new Map(); #closed = false; #preparing = null;
+  #left = new Map(); #leftTimer = null; // 살필 것: data/left 의 파일 이름 → { at: 다음에 볼 때, seen: 처음에 본 것, … }
   // AI 곁에서 도는 코드의 사본(copies.js). state: checking(확인하는 중), new(지금 코드), old(앞의 사본), none(쓸 것이 없음)
   copy = { state: 'checking', dir: null, at: null, why: null };
 
-  constructor({ dataDir, config, port }) { Object.assign(this, { dataDir, config, port, attachments: path.join(dataDir, 'attachments') }); }
+  constructor({ dataDir, config, port }) {
+    Object.assign(this, { dataDir, config, port, attachments: path.join(dataDir, 'attachments') });
+    this.precheck = new Precheck({ dataDir, adapters: ADAPTERS, context: () => ({ hook: this.#code('runner', 'hook.js'), bridge: this.#code('mcp', 'bridge.js') }) });
+  }
   connect(handlers) { this.handlers = handlers; }
 
   // 서버가 켜질 때 한 번 부른다. 끝날 때까지, 그리고 쓸 사본이 없으면 새 실행을 시작하지 않는다(blocked)
   prepare() {
+    if (!this.#preparing) this.#resumeLeft();
     this.#preparing ??= prepareCopy({ dataDir: this.dataDir, base: BASE }).catch((error) => ({ state: 'none', dir: null, at: null, why: error.message })).then((copy) => { this.copy = copy; return copy; });
     return this.#preparing;
   }
-  blocked() { return this.copy.dir ? null : { hold: this.copy.state === 'none' ? 'guard' : 'checking' }; }
+  // 도구 검사가 준비됐으면 이 제공자의 CLI 가 새 버전인지 본다. 새 버전이면 점검이 끝날 때까지, 문제가 있으면 고칠 때까지 시작하지 않는다(precheck.js)
+  blocked(provider) { return this.copy.dir ? this.precheck.hold(provider) : { hold: this.copy.state === 'none' ? 'guard' : 'checking' }; }
+  trouble(provider) { return this.precheck.trouble(provider); }
   // 목록의 모델 이름이 별칭인 제공자가 지금 실제로 돌리는 모델: { claude: { opus: 'claude-opus-5-6', … } }. 모델은 부르지 않는다
   async versions() {
     if (process.env.HUB_FAKE) return {};
     const asked = Object.entries(ADAPTERS).filter(([, adapter]) => adapter.versions).map(async ([provider, adapter]) => [provider, await adapter.versions()]);
     return Object.fromEntries(await Promise.all(asked));
   }
+  // 설치된 Codex 가 알려 주는 모델 목록. 모델은 부르지 않는다
+  async models() { return process.env.HUB_FAKE ? null : codex.models(); }
   // 사본에서 server/ 아래의 파일
   #code(...names) {
     if (!this.copy.dir) throw new Error('도구 검사 코드를 쓸 수 없어 시작하지 않음');
@@ -82,9 +93,10 @@ export class Runner {
         off: [`127.0.0.1:${this.port}`, `localhost:${this.port}`, ...spellings(this.dataDir)], data: this.dataDir,
       }));
       fs.writeFileSync(file('tools.json'), JSON.stringify(toolsForRole(spec.role, spec.tools, spec.memory)));
+      const helpers = Object.entries(projectServers(spec.cwd, readOnly)).map(([name, server]) => [name, server.command ? { ...server, env: { ...server.env, ...HELPER } } : server]);
       const ctx = {
         ...spec, readOnly, file, attachments: this.attachments, node: process.execPath, hook: this.#code('runner', 'hook.js'), cache: path.join(this.dataDir, 'codex-hooks.json'),
-        servers: { hub: { command: process.execPath, args: [this.#code('mcp', 'bridge.js'), dir] }, ...projectServers(spec.cwd, readOnly) },
+        servers: { hub: { command: process.execPath, args: [this.#code('mcp', 'bridge.js'), dir] }, ...Object.fromEntries(helpers) },
       };
       const built = await (spec.session ? adapter.resume(ctx, spec.session) : adapter.start(ctx));
       for (const [name, text] of Object.entries(built.files)) fs.writeFileSync(file(name), text);
@@ -205,10 +217,11 @@ export class Runner {
     }, 5000).unref();
   }
 
-  // 도는 턴이 없는 배정을 멈췄을 때, 앞 턴들이 뒤에 띄워 둔 스크립트를 끝낸다
+  // 도는 턴이 없는 배정을 멈췄을 때, 앞 턴들이 뒤에 띄워 둔 스크립트를 끝낸다. 끝내 확인하지 못했으면 마지막 실행의 이름으로 한 번만 알린다
   async sweep(runIds) {
-    await this.#endLeft(runIds.map((id) => this.dir(id)));
+    const sure = await this.#endLeft(runIds.map((id) => this.dir(id)));
     if (this.#closed) await new Promise(() => {}); // 서버가 꺼지는 중이라 이어 할 일이 없다
+    if (!sure) this.handlers.events(Math.max(...runIds), [{ kind: 'left-unsure' }], null);
   }
   #endLeft(dirs) { return endAllLeft(dirs, { waitMs: this.config.leftWaitMs, over: () => this.#closed }); }
 
@@ -327,16 +340,17 @@ export class Runner {
     return { at: watched.endedAt, unsure: true };
   }
 
-  // gone.unsure: 시켜 둔 명령이 모두 끝났는지 확인하지 못한 채 끝낸다. core 가 사용자에게 알린다
+  // unsure(exit 는 중계가, gone 은 #gone 이 적는다): 시켜 둔 명령이 모두 끝났는지 확인하지 못한 채 끝낸다. core 가 사용자에게 알린다
   async #finish(runId, watched, exit, gone = null) {
     watched.busy = true;
     clearInterval(watched.timer);
     const dir = this.dir(runId);
     // CLI 가 저절로 끝나는 순간에 멈추면 중계가 그 말을 듣지 못한 채 끝난다. 앞 버전의 중계는 제 실행이 남긴 것만 끝낸다
-    if (exit && !exit.swept && fs.existsSync(path.join(dir, 'stop'))) { await this.#endLeft(stopDirs(dir)); if (this.#closed) return; }
-    const info = { code: exit?.code ?? null, lost: !exit, changes: exit?.changes ?? [], outcome: {}, endedAt: exit ? exit.at : gone.at, unsure: Boolean(gone?.unsure) };
+    let unsure = Boolean(exit ? exit.unsure : gone.unsure);
+    if (exit && !exit.swept && fs.existsSync(path.join(dir, 'stop'))) { unsure = !await this.#endLeft(stopDirs(dir)); if (this.#closed) return; }
+    const info = { code: exit?.code ?? null, lost: !exit, changes: exit?.changes ?? [], outcome: {}, endedAt: exit ? exit.at : gone.at, unsure };
     if (exit?.snapshotError) console.error(`실행 #${runId} 의 바뀐 파일을 견주지 못함: ${exit.snapshotError}`);
-    if (info.unsure) console.error(`남은 명령을 끝내 확인하지 못한 채 끝냄(${watched.look}): ${dir}`);
+    if (info.unsure) console.error(`남은 명령을 끝내 확인하지 못한 채 끝냄(${watched.look ?? '멈춤'}): ${dir}`);
     if (!exit) {
       fs.mkdirSync(dir, { recursive: true }); // 폴더를 만들기 전에 꺼졌으면 없다. 여기서 오류가 나면 실행이 영영 끝나지 않는다
       fs.writeFileSync(path.join(dir, 'stop'), ''); // 늦게 뜬 중계가 CLI 를 켜지 않게
@@ -355,9 +369,88 @@ export class Runner {
     }
     this.#watched.delete(runId);
     if (this.#closed) return;
+    // 스스로 끝난 실행만 살핀다. 멈춘 것은 시켜 둔 명령까지 끝냈다
+    if (exit && !exit.stopped && !exit.error && !fs.existsSync(path.join(dir, 'stop'))) this.#markLeft(runId, exit.at);
     this.handlers.exit(runId, info);
     if (!exit) clearTrees(dir);
   }
 
-  close() { this.#closed = true; for (const { timer } of this.#watched.values()) clearInterval(timer); this.#watched.clear(); }
+  // ── 일을 마친 뒤에도 도는 명령 ── 끄지 않고 이름만 core 에 알린다(runs.js 의 tellRunning). 끝을 알린 뒤에 따로 살피므로 보고와 다음 일은 기다리지 않는다.
+  // 살필 것은 끝을 알리기 전에 빈 파일 data/left/<실행>-<끝난 시각> 으로 적고, 다 살핀 뒤에 지운다. 도중에 허브가 꺼지면 다시 켰을 때 처음부터 살핀다
+  #leftFile(name) { return path.join(this.dataDir, 'left', name); }
+  #markLeft(runId, at) {
+    const name = `${runId}-${at}`;
+    try {
+      fs.mkdirSync(path.join(this.dataDir, 'left'), { recursive: true });
+      fs.writeFileSync(this.#leftFile(name), '');
+    } catch (error) { console.error(`실행 #${runId} 의 남은 명령을 살피지 못함: ${error.message}`); return; }
+    this.#planLeft(name);
+  }
+  #resumeLeft() {
+    let names = [];
+    try { names = fs.readdirSync(path.join(this.dataDir, 'left')); } catch { /* 아직 없다 */ }
+    for (const name of names) {
+      const [, runId, at] = /^(\d+)-(\d+)$/.exec(name) ?? [];
+      // 백업으로 복구했으면 그 번호의 실행이 없거나 다른 것이다
+      if (runId && readJson(path.join(this.dir(runId), 'exit.json'))?.at === Number(at)) this.#planLeft(name); else this.#doneLeft(name);
+    }
+  }
+  get #leftLookMs() { return this.config.leftLookMs ?? LEFT_LOOK_MS; }
+  #planLeft(name) {
+    this.#left.set(name, { at: Date.now() + this.#leftLookMs, seen: null, fails: 0, failedAt: null });
+    this.#wakeLeft();
+  }
+  #doneLeft(name) {
+    this.#left.delete(name);
+    try { fs.rmSync(this.#leftFile(name), { force: true }); } catch { /* 다시 켰을 때 또 살피지만 알림은 실행마다 한 번이다 */ }
+  }
+  #wakeLeft() {
+    if (this.#closed || this.#leftTimer || !this.#left.size) return;
+    const next = Math.min(...[...this.#left.values()].map((item) => item.at));
+    this.#leftTimer = setTimeout(() => {
+      this.#lookLeft().catch((error) => console.error('남은 명령 살피기 오류', error)).finally(() => { this.#leftTimer = null; this.#wakeLeft(); });
+    }, Math.max(0, next - Date.now()));
+    this.#leftTimer.unref();
+  }
+  // 때가 된 것을 한 번에 살핀다. 프로세스를 읽지 못하면 답이 늦을 때는 한동안, 곧바로 실패할 때는 정한 번수만 다시 해 보고 그만둔다.
+  // 그때는 도는 것이 있는지 모르므로 알리지 않는다
+  async #lookLeft() {
+    const later = () => Date.now() + this.#leftLookMs;
+    const due = [...this.#left].filter(([, item]) => item.at <= Date.now());
+    for (const [, item] of due) item.at = later(); // 아래에서 오류가 나도 쉬지 않고 되풀이하지 않게
+    const again = (name, item, late) => {
+      item.failedAt ??= Date.now();
+      item.fails += 1;
+      if (item.fails >= LOOKS && (!late || Date.now() - item.failedAt > (this.config.leftWaitMs ?? LEFT_WAIT_MS))) this.#doneLeft(name); else item.at = later();
+    };
+    const { late, list } = await scan().catch(() => ({ late: false, list: [] }));
+    if (this.#closed) return;
+    const still = [];
+    for (const [name, item] of due) {
+      if (!list.length) { again(name, item, late); continue; } // 빈 표는 프로세스가 없는 것이 아니라 읽지 못한 것이다
+      const found = leftBehind(list, this.dir(name.split('-')[0]));
+      // 번호는 다시 쓰이므로 태어난 때도 같아야 한다. 리눅스에서는 잴 때마다 조금 다르다
+      const both = item.seen && found.filter((now) => item.seen.some((was) => was.pid === now.pid && Math.abs(was.born - now.born) < 1000));
+      if (!(both ?? found).length) this.#doneLeft(name);
+      else if (both) still.push([name, item, both]);
+      else Object.assign(item, { seen: found, at: later(), fails: 0, failedAt: null });
+    }
+    if (!still.length) return;
+    const commands = await commandsOf(still.flatMap(([, , both]) => both));
+    if (this.#closed) return;
+    for (const [name, item, both] of still) {
+      if (!commands) { again(name, item, true); continue; }
+      const pids = new Set(both.map(({ pid }) => pid));
+      const names = namesOf(commands.filter(({ pid }) => pids.has(pid)));
+      const runId = Number(name.split('-')[0]);
+      try { if (names.length) this.handlers.events(runId, [{ kind: 'left', commands: names }], null); } catch (error) {
+        console.error(`실행 #${runId} 의 남은 명령을 알리지 못함: ${error.message}`);
+        this.#left.delete(name); // 파일은 두어 다시 켰을 때 또 해 본다
+        continue;
+      }
+      this.#doneLeft(name);
+    }
+  }
+
+  close() { this.#closed = true; clearTimeout(this.#leftTimer); for (const { timer } of this.#watched.values()) clearInterval(timer); this.#watched.clear(); }
 }

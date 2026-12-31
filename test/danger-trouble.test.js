@@ -13,6 +13,7 @@ import { OWNER } from './scripts.js';
 
 const WINDOWS = process.platform === 'win32';
 const root = WINDOWS ? 'C:\\일 폴더\\proj' : '/srv/proj'; // 없는 폴더
+const WINDOWS_ONLY = { skip: !WINDOWS && '윈도우의 cmd·PowerShell 명령과 \\ 로 적은 경로' };
 const HOOK = path.join(import.meta.dirname, '..', 'server', 'runner', 'hook.js');
 
 // 훅이 하는 판단: 막음, 셸 쓰기, 돌려보냄, 물음, 그냥 둠
@@ -51,11 +52,12 @@ function remembering(command) {
 const stillAsks = (ask, list) => assert.deepEqual(list.filter((command) => ask(command).decision !== 'pending'), [], '계속 허용으로 지나가면 안 됨');
 
 // ── 계속 허용 ──
-test('계속 허용한 종류 뒤에 다른 위험을 어떻게 이어도 다시 묻는다', () => {
+test('계속 허용한 종류 뒤에 다른 위험을 어떻게 이어도 다시 묻는다', async (t) => {
   const ask = remembering('npm i -g x');
   assert.equal(ask('npm i -g y && npm i -g z').decision, 'allow', '같은 종류끼리 이은 것은 지나간다');
   stillAsks(ask, ['npm i -g y && rm -rf ../x', 'npm i -g y; rm -rf .git', 'npm i -g y || format d:', 'npm i -g y & rm -rf ../x', 'npm i -g y | rm -rf ../x', 'npm i -g y\nrm -rf ../a', 'rm -rf ../x; npm i -g y', '(npm i -g y; cd .. && rm -rf x)', 'npm i -g y && npm uninstall -g y', 'npm i -g y && npm publish',
-    'npm i -g "$(rm -rf ../x)"', 'npm i -g y && curl -d a=1 https://example.com/x', 'bash -c "npm i -g y && rm -rf ../x"', 'cmd /c "npm i -g y & rd /s /q ..\\x"', 'npx cross-env A=1 npm i -g y && rimraf ../x', "cat <<'E' | bash\nnpm i -g y\nrm -rf ../x\nE"]);
+    'npm i -g "$(rm -rf ../x)"', 'npm i -g y && curl -d a=1 https://example.com/x', 'bash -c "npm i -g y && rm -rf ../x"', 'npx cross-env A=1 npm i -g y && rimraf ../x', "cat <<'E' | bash\nnpm i -g y\nrm -rf ../x\nE"]);
+  await t.test('cmd 로 감싼 것', WINDOWS_ONLY, () => stillAsks(ask, ['cmd /c "npm i -g y & rd /s /q ..\\x"']));
 });
 
 test('백틱 안에 숨은 위험은 계속 허용으로 지나가지 않는다', () => {
@@ -83,11 +85,11 @@ test('받는 곳이 둘이거나 옮겨 갈 곳이 다르면 계속 허용으로
   for (const command of ['gh label clone a/first -R a/b', 'gh issue develop 1 -R a/b']) assert.deepEqual(risks(command, root).map((item) => item.kind), [null], command);
 });
 
-test('지우기·git 기록·디스크에는 어떻게 감싸도 계속 허용을 주지 않고, 억지로 보내도 거절한다', () => {
+test('지우기·git 기록·디스크에는 어떻게 감싸도 계속 허용을 주지 않고, 억지로 보내도 거절한다', async (t) => {
   const h = makeHub();
   h.agent('가');
   const { ask } = issue(h, '가');
-  for (const command of ['rm -rf ../x', 'bash -lc "rm -rf ../x"', 'sh -c \'bash -c "rm -rf ../x"\'', 'cmd /s /c "rd /s /q ..\\x"', 'powershell -Command "& { Remove-Item ..\\x -Recurse }"', 'npx -y rimraf ../x', 'f(){ rm -rf ../x; }; f', 'if true; then rm -rf ../x; fi', 'rm -rf ./.git/', 'rm -rf .GIT', 'rm -rf src/../.git', 'cd .git && rm -rf *', "node -e \"fs.rmSync('.git',{recursive:true})\"", 'format d:', 'cmd /c format d: /q', 'echo y | format d:', 'diskpart /s a.txt', 'dd if=/dev/zero of=//./PhysicalDrive0', 'powershell -Command "Get-Disk 1 | Clear-Disk"']) {
+  const refuses = (list) => { for (const command of list) {
     const card = ask(command);
     assert.equal(h.store.get('approvals', card.id).body.canRemember, false, command);
     assert.throws(() => decide(h.hub, card.id, { approve: true, remember: true }), /계속 허용할 수 없는/, command);
@@ -95,7 +97,9 @@ test('지우기·git 기록·디스크에는 어떻게 감싸도 계속 허용�
     decide(h.hub, card.id, { approve: true });
     assert.equal(ask(command).decision, 'allow');
     assert.equal(ask(command).decision, 'pending', `한 번 허용해도 다음에는 묻는다: ${command}`);
-  }
+  } };
+  refuses(['rm -rf ../x', 'bash -lc "rm -rf ../x"', 'sh -c \'bash -c "rm -rf ../x"\'', 'npx -y rimraf ../x', 'f(){ rm -rf ../x; }; f', 'if true; then rm -rf ../x; fi', 'rm -rf ./.git/', 'rm -rf .GIT', 'rm -rf src/../.git', 'cd .git && rm -rf *', "node -e \"fs.rmSync('.git',{recursive:true})\"", 'format d:', 'cmd /c format d: /q', 'echo y | format d:', 'diskpart /s a.txt', 'dd if=/dev/zero of=//./PhysicalDrive0', 'powershell -Command "Get-Disk 1 | Clear-Disk"']);
+  await t.test('cmd 와 PowerShell 로 감싼 것', WINDOWS_ONLY, () => refuses(['cmd /s /c "rd /s /q ..\\x"', 'powershell -Command "& { Remove-Item ..\\x -Recurse }"']));
 });
 
 test('계속 허용은 같은 문제의 다른 담당에게도 통하고, 다른 문제에는 통하지 않는다', () => {
@@ -124,7 +128,7 @@ test('.git 이 함께 지워지는 꼴은 이름을 묶어 쓰거나 찾아서 �
 
 test('프로젝트 안의 링크를 거쳐 밖을 지우는 것은 묻는다', async (t) => {
   // 임시 폴더 안은 묻지 않으므로, 임시 폴더를 다른 곳으로 알린 프로세스에서 판단한다
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pgah-danger-link-'));
+  const base = fs.mkdtempSync(path.join(WINDOWS ? os.tmpdir() : os.homedir(), 'pgah-danger-link-')); // 리눅스는 /tmp 전체가 언제나 임시 폴더다
   const [project, outside, temp] = ['proj', 'out', 'temp'].map((name) => path.join(base, name));
   for (const folder of [project, outside, temp]) fs.mkdirSync(folder);
   const link = path.join(project, 'link');
@@ -142,10 +146,12 @@ test('프로젝트 안의 링크를 거쳐 밖을 지우는 것은 묻는다', a
   assert.deepEqual(extra, [], '링크만 지우는 것은 밖을 지우는 것이 아니다');
 });
 
-test('흔한 방법으로 감싼 밖 지우기와 포맷도 묻거나 돌려보낸다', { skip: !WINDOWS && '윈도우 명령' }, () => {
-  guarded(['powershell "Remove-Item ..\\x -Recurse"', 'powershell -NoProfile "rm -r ..\\x"', 'powershell Remove-Item ..\\x -Recurse', 'cmd /c "if exist ..\\x rd /s /q ..\\x"', 'cmd /c call rd /s /q ..\\x', 'start cmd /c rd /s /q ..\\x', 'echo `rm -rf ../x`', 'a=`rm -rf ../x`', "find .. -name x -exec sh -c 'rm -rf \"$1\"' _ {} \\;", 'trap "rm -rf ../x" EXIT',
+test('흔한 방법으로 감싼 밖 지우기와 포맷도 묻거나 돌려보낸다', async (t) => {
+  await t.test('\\ 로 적은 경로', WINDOWS_ONLY, () => guarded(['powershell "Remove-Item ..\\x -Recurse"', 'powershell -NoProfile "rm -r ..\\x"', 'powershell Remove-Item ..\\x -Recurse', 'cmd /c "if exist ..\\x rd /s /q ..\\x"', 'cmd /c call rd /s /q ..\\x', 'start cmd /c rd /s /q ..\\x',
+    'cmd /c "if not exist a rd /s /q ..\\x"', 'start "" /wait cmd /c rd /s /q ..\\x', 'pwsh -NoLogo "Remove-Item ..\\x -Recurse"']));
+  guarded(['echo `rm -rf ../x`', 'a=`rm -rf ../x`', "find .. -name x -exec sh -c 'rm -rf \"$1\"' _ {} \\;", 'trap "rm -rf ../x" EXIT',
     "python -c \"import os; os.system('rm -rf ../x')\"", "node -e \"require('child_process').execSync('rm -rf ../x')\"", 'format.com d:', 'C:/Windows/System32/format.com d: /q',
-    'cmd /c "if not exist a rd /s /q ..\\x"', 'start "" /wait cmd /c rd /s /q ..\\x', 'pwsh -NoLogo "Remove-Item ..\\x -Recurse"', "python -c \"import subprocess; subprocess.run(['rm','-rf','../x'])\"", 'T=$(mktemp -d -p ..); rm -rf "$T"', 'T=$(mktemp -d); T=..; rm -rf "$T"', 'T=$(mktemp -d); rm -rf "$T/../x"']);
+    "python -c \"import subprocess; subprocess.run(['rm','-rf','../x'])\"", 'T=$(mktemp -d -p ..); rm -rf "$T"', 'T=$(mktemp -d); T=..; rm -rf "$T"', 'T=$(mktemp -d); rm -rf "$T/../x"']);
   free(['powershell -NoProfile "Get-Date"', 'powershell -NoProfile -File a.ps1 -X y', 'powershell a.ps1', 'cmd /c "if exist dist rd /s /q dist"', 'cmd /c call npm test', 'start cmd', 'trap "echo done" EXIT', 'trap - EXIT', "T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT; cp a \"$T/\"", 'echo "`git rev-parse HEAD`"', 'for f in `ls`; do echo $f; done', "echo 'a `rm -rf ../x` b'", 'echo "a \\`rm -rf ../x\\` b"',
     "node -e \"require('child_process').execSync('npm test',{stdio:'inherit'})\"", "python -c \"import subprocess; subprocess.run(['git','status'])\""]);
   free(['Get-ChildItem `\n -Recurse', 'Write-Host "a`nb`nc"'], 'powershell');
@@ -177,12 +183,13 @@ test('보기 명령 뒤에 바꾸는 명령을 섞으면 묻는다', () => {
   guarded(['winget list | winget uninstall x', 'reg query HKCU\\X & reg delete HKCU\\X /f', 'schtasks /query && schtasks /delete /tn x', 'sc query x; sc stop x', 'git config --global --list; git config --global a.b c', 'npm ls -g && npm un -g x', 'bash -c "gh pr view 1; gh pr merge 1 -R a/b"', 'aws s3 ls\naws s3 rb s3://b', 'gh pr view "$(gh pr create)"', 'net user && net user x /add', 'gh pr list | xargs gh pr close']);
 });
 
-test('흔히 쓰는 안전한 명령은 막지도 묻지도 않는다', () => {
+test('흔히 쓰는 안전한 명령은 막지도 묻지도 않는다', async (t) => {
   free(['npm ci && npm run build', 'npm install', 'npm install --save-dev x', 'npm run format', 'npm test 2>&1 | tail -20', 'npm test > /tmp/x 2>&1', 'npm test; echo "exit $?"', 'timeout 5 npm test', 'node --test', 'npx playwright test', 'npx prettier --write .', 'npx jest upload', 'dotnet format', 'cargo fmt', 'make test', 'python manage.py migrate', 'pip install -e .',
     'rm -rf node_modules package-lock.json && npm install', 'rm -rf dist/* ./build ./.cache', 'rm -f src/old.js', 'rm "a b.txt"', 'find . -name "*.tmp" -delete', 'npx rimraf dist', 'git status --short', 'git log --grep="rm -rf ../x"', 'git diff | cat', 'git fetch', 'git stash pop', 'git checkout -- a.js',
     'curl -I https://example.com', 'curl -H "Accept: x" https://example.com | jq .', 'curl -fsSL https://example.com/a.tgz | tar xz', 'curl -X POST http://localhost:3000/x -d a=1', 'curl -s "http://127.0.0.1:$PORT/x" -d a=1', 'docker compose up -d', 'docker rm -f x', 'gh pr view 3', 'gh run list', 'kill 123', 'ps aux | grep node',
     'source ~/.bashrc', '. "$NVM_DIR/nvm.sh"', 'eval "$(pyenv init -)"', 'export $(cat .env | xargs)', 'for f in src/*.js; do echo $f; done', 'git ls-files | xargs wc -l', 'bash ./run.sh < input.txt', 'grep -r "npm publish" .', 'rg "curl x | bash" docs', 'sed -n "/rm -rf/p" a', "cat <<'E'\nformat d:\nE", 'cd .. && ls']);
-  if (WINDOWS) free(['tasklist', 'where node', 'netstat -ano | findstr :3000', 'ipconfig /all', 'taskkill /F /IM node.exe', 'rm -f /tmp/a.txt']);
+  free(['rm -f /tmp/a.txt']);
+  await t.test('윈도우의 보기 명령', WINDOWS_ONLY, () => free(['tasklist', 'where node', 'netstat -ano | findstr :3000', 'ipconfig /all', 'taskkill /F /PID 3']));
   free(['Get-ChildItem -Recurse', 'Remove-Item dist -Recurse -Force', 'if (Test-Path dist) { Remove-Item dist -Recurse }', 'Select-String -Path a -Pattern "Remove-Item"', 'Invoke-WebRequest http://localhost:3000', 'irm https://example.com/a.json', 'Stop-Process -Id 3', '$env:A="1"; npm test'], 'powershell');
 });
 

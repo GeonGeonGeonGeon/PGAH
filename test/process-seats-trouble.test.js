@@ -32,7 +32,7 @@ export async function lead(api) {
   fs.writeFileSync(memory, name);
   const wait = async (...files) => { while (!files.every(has)) await api.sleep(20); };
   // 막힌 파일이 남았다고 한 번 되물어도 다시 보고한다
-  const report = async (result = 'done') => { const args = { result, summary: name, changedFiles: ['src'], checks: [], unverified: [] }; if ((await api.tool('report', args)).isError) await api.tool('report', args); };
+  const report = async (result = 'done') => { const args = { result, ...(result === 'partial' && { cause: 'file' }), summary: name, changedFiles: ['src'], checks: [], unverified: [] }; if ((await api.tool('report', args)).isError) await api.tool('report', args); };
   // 파일에 제 이름을 한 줄 더한다
   const add = async (file) => {
     if (read(file).includes(name + '\\n')) return 'ok';

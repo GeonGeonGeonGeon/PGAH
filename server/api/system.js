@@ -36,11 +36,16 @@ export class System {
     // Claude Code 가 올라가면 도는 모델도 바뀐다(2.1.354 부터 opus 가 5.6). 켤 때 받은 답이 남지 않게 다시 묻되, 답을 기다리느라 로그인 확인이 늦어지지 않게 한다.
     // 켤 때의 첫 확인(before 가 없음)에서는 main.js 가 따로 묻는다
     if (asked || (before && changed('claude'))) this.hub.refreshVersions().catch(() => {});
+    // Codex 의 모델 목록은 로그인한 계정에 따라 다르다. 켤 때의 첫 확인에서도 여기서 처음 묻는다
+    if (asked || changed('codex')) this.refreshModels().catch(() => {});
     const back = Object.keys(this.logins).filter((provider) => this.logins[provider].ok && (asked || before?.[provider]?.ok === false));
     if (back.length) { this.hub.store.tx(() => { for (const provider of back) probeNow(this.hub, ['login'], provider); }); this.hub.tick(); }
     if (asked || JSON.stringify(before) !== JSON.stringify(this.logins)) this.live.send('change', { issues: [0] });
     return this.logins;
   }
+
+  // 로그인 전의 목록은 내 계정의 것이 아니므로 묻지 않는다
+  refreshModels() { return this.hub.refreshModels(Boolean(this.logins?.codex?.ok)); }
 
   // Codex 는 모델을 부르지 않고 읽을 수 있다. Claude 는 실행 중에만 알 수 있어 여기서 하지 않는다
   async refreshUsage() {

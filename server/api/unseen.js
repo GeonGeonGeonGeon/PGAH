@@ -7,7 +7,7 @@ import path from 'node:path';
 
 // 자료 폴더의 맨 위에 생기는 것. 새로 만들게 되면 더한다(test/repo-clean.test.js 가 빠진 것을 찾는다)
 export const DATA = ['hub.db*', 'ui-key', 'stopped', 'prepare.lock', 'codex-hooks.json',
-  ...['agents', 'attachments', 'backups', 'copies', 'helper', 'logs', 'outputs', 'reads', 'runs', 'snapshots', 'update'].map((name) => `${name}/`)];
+  ...['agents', 'attachments', 'backups', 'copies', 'helper', 'left', 'logs', 'outputs', 'reads', 'runs', 'snapshots', 'update'].map((name) => `${name}/`)];
 // 작업 사본의 자리에 생기는 폴더의 이름(runner/workcopy.js 의 placeFor)
 const COPIES = `${'[0-9a-f]'.repeat(8)}/`;
 

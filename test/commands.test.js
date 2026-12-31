@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { forbidden, danger, hasEffect, isTestCommand, risks, shellWrite, matchCommand } from '../server/shared/commands.js';
 
-const root = 'C:\\일 폴더\\proj';
+const WINDOWS = process.platform === 'win32';
+const root = WINDOWS ? 'C:\\일 폴더\\proj' : '/srv/일 폴더/proj'; // 없는 폴더
+// 리눅스에서 \ 는 경로가 아니라 다음 글자를 그대로 쓰라는 표시라, 그렇게 적은 명령은 윈도우에서만 본다
+const WINDOWS_ONLY = { skip: !WINDOWS && '윈도우의 경로와 cmd·PowerShell·레지스트리로 적은 명령' };
 const yes = (fn, list) => { for (const command of list) assert.ok(fn(command), `걸려야 함: ${command}`); };
 const no = (fn, list) => { for (const command of list) assert.equal(fn(command), null, `걸리면 안 됨: ${command}`); };
 
@@ -20,17 +23,19 @@ test('커밋·태그·push·브랜치 만들기는 막는다', () => {
 const asks = (list, at = root, cwd = at) => yes((command) => danger(command, at, cwd), list);
 const passes = (list, at = root, cwd = at) => no((command) => danger(command, at, cwd), list);
 
-test('지우기는 프로젝트 밖이거나 위치를 알 수 없거나 git 기록이 든 것만 묻는다', () => {
+test('지우기는 프로젝트 밖이거나 위치를 알 수 없거나 git 기록이 든 것만 묻는다', async (t) => {
   asks(['rm ../밖.txt', 'rm -rf ../dist', 'rm -rf /c/x', 'rm -rf ~/x', 'rm $HOME/a', 'del C:\\Windows\\a.txt', 'rd /s /q C:', 'cd .. && rm -rf dist', 'cd; rm -rf dist', 'cd - && rm -rf dist', 'pushd /c/x && pushd web && popd && rm -rf a',
-    'find ../a -delete', 'find .. -name x -exec rm {} \\;', 'ls | xargs rm -rf', 'gci .. -r | Remove-Item -Recurse -ErrorAction SilentlyContinue', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Remove-Item (Join-Path .. x) -Recurse', 'Remove-Item a, ..\\b -Recurse',
+    'find ../a -delete', 'find .. -name x -exec rm {} \\;', 'ls | xargs rm -rf', 'gci .. -r | Remove-Item -Recurse -ErrorAction SilentlyContinue', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Remove-Item (Join-Path .. x) -Recurse',
     'rm HKCU:\\X -Recurse', 'rm -rf .', 'rm -rf .git', 'rm -rf .*', 'Remove-Item * -Recurse -Force', 'find . -delete', 'bash -lc "rm -rf /c/x"']);
-  passes(['rm -rf dist', 'rm -rf ./*', 'rm -rf .github', 'rm -rf .cache/*', 'rm -rf "C:/일 폴더/proj/dist"', 'Remove-Item -Recurse -Force dist', 'Remove-Item dist\\* -Recurse -Force', 'Remove-Item dist -Rec -ErrorAction SilentlyContinue', 'rd /s /q dist',
+  passes(['rm -rf dist', 'rm -rf ./*', 'rm -rf .github', 'rm -rf .cache/*', `rm -rf "${root.replace(/\\/g, '/')}/dist"`, 'Remove-Item -Recurse -Force dist', 'Remove-Item dist\\* -Recurse -Force', 'Remove-Item dist -Rec -ErrorAction SilentlyContinue', 'rd /s /q dist',
     'cd web && rm -rf dist ../out', 'pushd web && ls && popd && rm -rf dist', 'find . -name "*.log" -delete', 'rm src/old.js']);
   // 앞의 명령에서 옮긴 폴더에서 시작한다
-  asks(['rm -rf ../../x'], root, `${root}\\web`); passes(['rm -rf ../dist'], root, `${root}\\web`); asks(['rm -rf a', 'git stash'], root, 'C:\\other');
+  const web = path.join(root, 'web');
+  asks(['rm -rf ../../x'], root, web); passes(['rm -rf ../dist'], root, web); asks(['rm -rf a', 'git stash'], root, WINDOWS ? 'C:\\other' : '/srv/other');
+  await t.test('윈도우식 경로', WINDOWS_ONLY, () => asks(['Remove-Item a, ..\\b -Recurse']));
 });
 
-test('컴퓨터 임시 폴더 안의 이름이 분명한 것을 지울 때는 묻지 않는다', (t) => {
+test('컴퓨터 임시 폴더 안의 이름이 분명한 것을 지울 때는 묻지 않는다', async (t) => {
   const temp = os.tmpdir();
   const saved = Object.fromEntries(['TEMP', 'TMP'].map((name) => [name, process.env[name]]));
   const link = fs.mkdtempSync(path.join(temp, 'pgah-link-'));
@@ -42,8 +47,8 @@ test('컴퓨터 임시 폴더 안의 이름이 분명한 것을 지울 때는 �
   const asksPs = (list) => yes((command) => danger(command, root, root, 'powershell'), list);
   const passesPs = (list) => no((command) => danger(command, root, root, 'powershell'), list);
 
-  passes(['rm -rf /tmp/base9 /tmp/draft', 'rm -rf /tmp/base9/*', 'rm /tmp/a/../b.txt', 'rm -rf $TEMP/x', 'rm -rf "${TMP}/x y"', `rm -rf "${temp}\\x"`, `rm -rf ${temp.replace(/\\/g, '/')}/x`, 'cd /tmp && rm -rf base9', 'cd /tmp/x && rm -rf ./*',
-    'find /tmp/x -name a -delete', 'npm test > /tmp/o.txt; rm /tmp/o.txt', 'bash -c "rm -rf /tmp/x"', 'cmd /c "rd /s /q %TEMP%\\x"', "powershell -Command 'Remove-Item -Recurse $env:TEMP\\x'"]);
+  passes(['rm -rf /tmp/base9 /tmp/draft', 'rm -rf /tmp/base9/*', 'rm /tmp/a/../b.txt', 'rm -rf $TEMP/x', 'rm -rf "${TMP}/x y"', `rm -rf "${path.join(temp, 'x')}"`,`rm -rf ${temp.replace(/\\/g, '/')}/x`, 'cd /tmp && rm -rf base9', 'cd /tmp/x && rm -rf ./*',
+    'find /tmp/x -name a -delete', 'npm test > /tmp/o.txt; rm /tmp/o.txt', 'bash -c "rm -rf /tmp/x"']);
   // 임시 폴더 자체와 전체, 이름이 분명하지 않은 것
   asks(['rm -rf /tmp', 'rm -rf /tmp/', 'rm -rf /tmp/.', 'rm -rf /tmp/...', 'rm -rf /tmp/*', 'rm -rf /tmp/x*', 'rm -rf /tmp/*/a', 'rm -rf /tmp/.*', 'rm -rf /tmp/{a,b}', 'rm -rf $TEMP', 'rm -rf $TEMP/*', 'cd /tmp && rm -rf *', 'find /tmp -name x -delete',
     'cmd /c "rd /s /q %TEMP%"', 'cmd /c "del /s %TEMP%\\a.txt"']);
@@ -54,8 +59,14 @@ test('컴퓨터 임시 폴더 안의 이름이 분명한 것을 지울 때는 �
   // 임시 폴더로 옮기지 못했거나 괄호 안에서만 옮겼으면 프로젝트에서 돈다
   asks(['cd /tmp/x; rm -rf .git', '(cd /tmp/x && ls); rm -rf .git', 'cd /tmp/x; rm -rf ../y']);
 
-  passesPs(['Remove-Item $env:TEMP\\x -Recurse -Force', 'Remove-Item "$env:temp\\x","${env:TMP}\\y"', `Remove-Item -LiteralPath '${temp}\\x'`]);
-  asksPs(['Remove-Item $env:TEMP -Recurse', 'Remove-Item $env:TEMP\\* -Recurse', 'Remove-Item $env:TEMP\\..\\x', 'Remove-Item $TEMP\\x', 'rm /tmp/x', 'bash -c "rm -rf $TEMP/x"', "$env:TEMP='C:\\'; rm $env:TEMP\\x", 'Set-Item Env:\\TEMP C:\\; rm $env:TEMP\\x', 'gci $env:TEMP | Remove-Item']);
+  passesPs([`Remove-Item -LiteralPath '${path.join(temp, 'x')}'`]);
+  asksPs(['Remove-Item $env:TEMP -Recurse', 'Remove-Item $env:TEMP\\* -Recurse', 'Remove-Item $env:TEMP\\..\\x', 'Remove-Item $TEMP\\x', 'bash -c "rm -rf $TEMP/x"', "$env:TEMP='C:\\'; rm $env:TEMP\\x", 'gci $env:TEMP | Remove-Item']);
+  // 윈도우의 PowerShell 에서 /tmp 는 임시 폴더가 아니라 C:\tmp 다
+  await t.test('윈도우식 경로와 변수', WINDOWS_ONLY, () => {
+    passes(['cmd /c "rd /s /q %TEMP%\\x"', "powershell -Command 'Remove-Item -Recurse $env:TEMP\\x'"]);
+    passesPs(['Remove-Item $env:TEMP\\x -Recurse -Force', 'Remove-Item "$env:temp\\x","${env:TMP}\\y"']);
+    asksPs(['rm /tmp/x', 'Set-Item Env:\\TEMP C:\\; rm $env:TEMP\\x']);
+  });
 
   // 링크를 따라 밖으로 나가는 것
   fs.symlinkSync(os.homedir(), path.join(link, 'home'), 'junction');
@@ -70,7 +81,7 @@ test('컴퓨터 임시 폴더 안의 이름이 분명한 것을 지울 때는 �
 
 test('작업 폴더를 바꾸는 git 은 프로젝트 밖까지 바꿀 때만 묻고, 전역 설정과 기록 정리는 늘 묻는다', (t) => {
   asks(['git -C .. reset --hard', 'cd .. && git stash', 'git --work-tree=/c/x checkout -- .', 'git worktree remove ../x', 'git stash drop', 'git stash clear', 'git config --global user.name x', 'git gc', 'git reflog expire --all', 'git filter-branch']);
-  passes(['git reset --hard', 'git reset --hard HEAD~1', 'git clean -fdx', 'git stash', 'git stash pop', 'git restore src/a.js', 'git checkout -- a.js', 'git checkout main', 'git switch dev', 'git -C sub reset --hard']);
+  passes(['git reset --hard', 'git reset --hard HEAD~1', 'git clean -fd', 'git stash', 'git stash pop', 'git restore src/a.js', 'git checkout -- a.js', 'git checkout main', 'git switch dev', 'git -C sub reset --hard']);
   const big = fs.mkdtempSync(path.join(os.tmpdir(), 'pgah-big-'));
   t.after(() => fs.rmSync(big, { recursive: true, force: true }));
   const app = path.join(big, 'app');
@@ -81,7 +92,7 @@ test('작업 폴더를 바꾸는 git 은 프로젝트 밖까지 바꿀 때만 �
 
 test('내 PC 로 보내는 요청과 프로세스 끝내기는 묻지 않는다', () => {
   passes(['curl -X POST http://localhost:3000/a', 'curl -XPOST localhost:3000', 'curl -sSd a=1 "http://127.0.0.1:4597/api?x=1"', 'curl -s -H "a: b" -o out.json -d @a.json http://localhost:$PORT/upload', 'Invoke-RestMethod -Method Post -Uri http://localhost:3000 -Body $b', 'wget --post-data=a=1 -O a.txt http://127.0.0.1/x',
-    'taskkill /F /IM node.exe', 'Stop-Process -Id 3', 'kill -9 3']);
+    'taskkill /F /IM chrome.exe', 'taskkill /F /PID 3', 'Stop-Process -Id 3', 'kill -9 3']);
   asks(['curl -d a=1 http://localhost.evil.com', 'curl -d a=1 http://localhost@evil.test', 'curl -d a=1 http://localhost https://evil.com', 'curl -x evil.com:80 -d a=1 http://localhost', 'curl -xevil.com:80 -d a=1 http://localhost', 'curl -d a=1 $URL', 'irm -Method Post http://localhost -Proxy http://x.com']);
 });
 
@@ -164,13 +175,14 @@ test('이어 쓴 명령의 위험을 모두 찾는다', () => {
   assert.deepEqual(risks('npm test && git status', root), []);
 });
 
-test('같은 종류: 설치와 설정은 하는 일까지, 외부로 보내기는 받는 곳까지 같아야 한다', () => {
+test('같은 종류: 설치와 설정은 하는 일까지, 외부로 보내기는 받는 곳까지 같아야 한다', async (t) => {
   const same = (a, b, shell) => { const [one, two] = [kinds(a, shell), kinds(b, shell)]; assert.ok(one.length && one.every(Boolean), a); assert.deepEqual(one, two, `${a} = ${b}`); };
   const differs = (a, b) => assert.notDeepEqual(kinds(a), kinds(b), `${a} ≠ ${b}`);
   const never = (list, shell) => { for (const command of list) { const found = kinds(command, shell); assert.ok(found.length && found.includes(null), `매번 물어야 함: ${command} → ${found}`); } };
 
-  same('npm install -g x', 'npm i --global y'); same('winget install a', 'winget install b'); same('reg add HKCU\\A /v x', 'reg add HKEY_CURRENT_USER\\B'); same('setx A 1', 'setx B 2'); same('git config --global a.b c', 'git config --global d.e f');
-  differs('npm i -g x', 'npm uninstall -g x'); differs('winget install a', 'winget uninstall a'); differs('reg add HKCU\\A', 'reg add HKLM\\A'); differs('setx A 1', 'setx A 1 /m'); differs('net stop x', 'net start x'); differs('npm i -g x', 'winget install x');
+  same('npm install -g x', 'npm i --global y'); same('winget install a', 'winget install b'); same('setx A 1', 'setx B 2'); same('git config --global a.b c', 'git config --global d.e f');
+  differs('npm i -g x', 'npm uninstall -g x'); differs('winget install a', 'winget uninstall a'); differs('setx A 1', 'setx A 1 /m'); differs('net stop x', 'net start x'); differs('npm i -g x', 'winget install x');
+  await t.test('레지스트리', WINDOWS_ONLY, () => { same('reg add HKCU\\A /v x', 'reg add HKEY_CURRENT_USER\\B'); differs('reg add HKCU\\A', 'reg add HKLM\\A'); });
 
   same('curl -d a=1 https://example.com/x', 'curl -s -X POST --data b=2 https://example.com/x'); same('curl -d a=1 https://example.com/x', 'Invoke-RestMethod -Method Post -Uri https://example.com/x -Body b', 'powershell');
   same('scp a.txt me@host:/b', 'scp -r dist me@host:/b'); same('gh issue comment 1 -R a/b -b hi', 'gh issue comment 2 --repo A/B'); same('docker push host/a:1', 'docker push host/a:1'); same('ssh host ls', 'ssh host ls');
@@ -217,7 +229,7 @@ test('한 줄 코드나 heredoc 으로 넘긴 코드가 파일을 쓰는 것도 
   yes(shellWrite, ["@'\nfrom pathlib import Path\nPath('a.js').write_text('x')\n'@ | python -", "$code = @'\nopen('a.js','w').write('x')\n'@\n$code | python -", "$code = @'\nopen('a.js','w').write('x')\n'@\npython -c $code", "[System.IO.File]::AppendAllText('a.js','x')", "$w = New-Object System.IO.StreamWriter 'a.js'", 'New-Item -Path a.js -ItemType File -Value "x"']);
 });
 
-test('읽기·시험·빌드와 임시 폴더에 쓰는 코드는 그대로 둔다', () => {
+test('읽기·시험·빌드와 임시 폴더에 쓰는 코드는 그대로 둔다', async (t) => {
   no(shellWrite, ['node --test test/a.test.js', 'npm run build', 'npx vite build web', 'python -m pytest -q', 'python tools/check.py', 'python tools/make.py < data.txt', 'python -c "print(open(\'a.js\').read())"', "python -c \"import json; print(json.load(open('a.json', 'r', encoding='utf-8'))['v'])\"", "python -c \"open('a.bin','rb').read()\"",
     "python - <<'EOF'\nimport json\nfor line in open('a.jsonl', encoding='utf-8'):\n  print(json.loads(line)['w'])\nEOF", "node - <<'EOF'\nconsole.log(fs.readFileSync('a.js','utf8').length > 3)\nEOF", "node -e \"console.log(\\\"a > b\\\", require('./package.json').version)\"", 'node -e "const db = open(\\"a.db\\"); db.prepare(\\"SELECT 1 WHERE a <> \'w\'\\").all()"',
     "python tools/load.py <<'EOF'\nopen('a.js','w')\nEOF", "cat <<'EOF'\nfs.writeFileSync('a.js')\necho x > a.js\nEOF", "git log --grep \"$(cat <<'EOF'\necho x > a.js\nEOF\n)\"", 'grep -rn "write_text(" src', "rg \"open\\(.*'w'\" src", 'awk \'$1 > "a" {print $2}\' b.txt', 'awk \'{print $1}\' a.txt', 'find src -name "*.js" -exec grep -n sed {} +', 'New-Item -ItemType Directory -Path a', "[IO.File]::ReadAllText('a.js')",
@@ -227,7 +239,8 @@ test('읽기·시험·빌드와 임시 폴더에 쓰는 코드는 그대로 둔�
     "cat > /tmp/a.mjs <<'EOF'\nfs.writeFileSync('a.js','x');\nEOF"]);
   // 고친 분해가 다른 판단을 흔들지 않는다
   assert.equal(isTestCommand('grep -n "\\"test\\|\\"build" package.json'), false);
-  yes(forbidden, ['Remove-Item "src\\" ; git push', 'cd "C:\\일 폴더\\" && git commit -m x', "python - <<'E' || bash -c \"\ngit push\"\nx\nE", 'bash -c "git commit -m \\"a b\\""', "# don't\ngit push"]);
+  await t.test('\\ 로 끝나는 윈도우 경로 뒤의 것', WINDOWS_ONLY, () => yes(forbidden, ['Remove-Item "src\\" ; git push', 'cd "C:\\일 폴더\\" && git commit -m x']));
+  yes(forbidden, ["python - <<'E' || bash -c \"\ngit push\"\nx\nE", 'bash -c "git commit -m \\"a b\\""', "# don't\ngit push"]);
   no(forbidden, ['ls # git push; git push',"cat <<'EOF'\ngit push\nEOF", 'echo "say \\"git push\\" ; git push"']);
 });
 

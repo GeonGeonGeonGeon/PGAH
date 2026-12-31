@@ -5,7 +5,7 @@ import { statusView } from './view.js';
 import { waitReason } from './schedule.js';
 import { lastReport } from './evidence.js';
 import { STAYED, leftOf } from './issues.js';
-import { CLOUD_LABEL, cloudOf } from './cloud.js';
+import { CLOUD_LABEL } from './cloud.js';
 
 const MAX_ISSUES = 30;    // 자세히 적는 문제
 const MAX_NUMBERS = 60;   // 넘친 문제 가운데 번호와 상태만이라도 적는 것
@@ -39,12 +39,18 @@ function rowOf(hub, issue) {
   // 살아 있는 배정과, 멈췄지만 프로세스가 아직 끝나지 않은 배정. 헛도는 것, 도는 것, 기다리는 것 순서다
   const live = state.all.filter((item) => isActive(item) || isLive(hub, item.id)).map((item) => ({ item, now: statusView(hub, item) }));
   const order = ({ item, now }) => (now.stall ? 0 : item.status === 'running' ? 1 : 2);
-  return { issue, ...state, live: live.sort((a, b) => order(a) - order(b) || a.item.id - b.item.id), report: lastReport(hub, state.root.id), cloud: cloudOf(hub, issue.id), word: lastWord(hub, issue.id) };
+  return { issue, ...state, live: live.sort((a, b) => order(a) - order(b) || a.item.id - b.item.id), report: lastReport(hub, state.root.id), word: lastWord(hub, issue.id) };
+}
+// 수만 셀 때. 오너가 깨어날 때마다 열린 문제를 모두 계산하므로(briefText) 쓰지 않는 것은 찾지 않는다
+function countRowOf(hub, issue) {
+  const state = issueState(hub, issue);
+  const stalled = state.todos.filter((item) => item.kind === 'stall').map((item) => item.assignmentId);
+  return { issue, ...state, live: state.all.filter(isActive).map((item) => ({ item, now: { stall: stalled.includes(item.id) } })) };
 }
 
 // 화면 왼쪽 목록과 같은 차례: 최근에 바뀐 것부터, 보류한 것은 맨 뒤
-function openRows(hub, projectId) {
-  const rows = hub.store.all("SELECT * FROM issues WHERE project_id = ? AND status = 'open' ORDER BY updated_at DESC, id DESC", projectId).map((issue) => rowOf(hub, issue));
+function openRows(hub, projectId, toRow = rowOf) {
+  const rows = hub.store.all("SELECT * FROM issues WHERE project_id = ? AND status = 'open' ORDER BY updated_at DESC, id DESC", projectId).map((issue) => toRow(hub, issue));
   return [...rows.filter((row) => !row.issue.held_at), ...rows.filter((row) => row.issue.held_at)];
 }
 
@@ -145,7 +151,7 @@ export function issueText(hub, project, id, me) {
 
 // ── 깨어날 때 ── 이 문제 말고 다른 문제가 어떤지 몇 줄로. 사용자가 정해야 하거나 헛도는 문제만 짚는다
 export function briefText(hub, projectId, me) {
-  const rows = openRows(hub, projectId).filter((row) => row.issue.id !== me);
+  const rows = openRows(hub, projectId, countRowOf).filter((row) => row.issue.id !== me);
   if (!rows.length) return '[프로젝트 현황]\n이 문제 말고 진행 중인 문제가 없다';
   const notice = rows.filter((row) => !row.issue.held_at && ['fail', 'ask'].includes(row.mark)).sort((a, b) => (b.mark === 'fail') - (a.mark === 'fail'));
   return ['[프로젝트 현황]', `이 문제 말고 진행 중 문제 ${rows.length}개: ${countText(rows)}. ${sessionText(rows)}`,

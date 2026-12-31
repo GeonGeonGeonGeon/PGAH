@@ -244,13 +244,14 @@ describe('고친 것 다시 보기 · 진짜 서버', { concurrency: 4 }, () => 
     assert.ok(alive(x.state(x.run(other.id).id).relayPid));
   });
 
-  test('PowerShell 을 못 쓰는 PC 에서도 taskkill 로 멈추고 뒤의 배정이 시작한다', { timeout: 180_000 }, async (t) => {
+  const POWERSHELL = { skip: process.platform !== 'win32' && '윈도우 전용: 멈출 때 PowerShell 과 taskkill 을 쓰는 것은 윈도우뿐이다' };
+  test('PowerShell 을 못 쓰는 PC 에서도 taskkill 로 멈추고 뒤의 배정이 시작한다', { ...POWERSHELL, timeout: 180_000 }, async (t) => {
     const x = await withoutPowershell(t, 'return 1;');
     await x.lab.api(`/api/assignments/${x.first.id}/stop`, {});
     await takesOver(t, x, 30_000);
   });
 
-  test('PowerShell 이 답하지 않아도 멈추기가 영영 걸려 있지 않는다', { timeout: 180_000 }, async (t) => {
+  test('PowerShell 이 답하지 않아도 멈추기가 영영 걸려 있지 않는다', { ...POWERSHELL, timeout: 180_000 }, async (t) => {
     const x = await withoutPowershell(t, 'System.Threading.Thread.Sleep(75000); return 1;');
     await x.lab.api(`/api/assignments/${x.first.id}/stop`, {});
     const { cliPid } = x.state(x.old.id);
@@ -261,7 +262,7 @@ describe('고친 것 다시 보기 · 진짜 서버', { concurrency: 4 }, () => 
     await takesOver(t, x, 120_000);
   });
 
-  const LEFT = { skip: process.platform !== 'win32' && '리눅스에서는 CLI 가 중계와 함께 끝나지 않아 이렇게 남지 않는다' };
+  const LEFT = { skip: process.platform !== 'win32' && '윈도우 전용: 리눅스에서는 CLI 가 중계와 함께 끝나지 않아 이렇게 남지 않는다' };
   test('중계만 죽은 뒤 멈추면, 시켜 둔 명령까지 끝난 뒤에 뒤의 배정이 시작한다', { ...LEFT, timeout: 180_000 }, async (t) => {
     const x = await orphaned(t, { stop: true });
     await x.nextIsSafe(90_000);

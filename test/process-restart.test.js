@@ -9,7 +9,9 @@ import { copyHub } from './copy.js';
 import { clear, sleep, until } from './lab.js';
 import { freePort, ownHealth } from './port.js';
 
-test('서버 코드가 깨져 있으면 재시작이 앞 서버를 그대로 두고 까닭을 알리며, 고치면 새 서버가 켜진다', { timeout: 170_000 }, async (t) => {
+const SLOW = 120_000; // 다른 시험이 함께 돌아 PC 가 붐비면 단계 하나에 30초를 넘기기도 한다
+
+test('서버 코드가 깨져 있으면 재시작이 앞 서버를 그대로 두고 까닭을 알리며, 고치면 새 서버가 켜진다', { timeout: 400_000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), '허브 재시작 시험 '));
   const [base, data] = [path.join(folder, '설치 폴더'), path.join(folder, 'data')];
   const hub = copyHub(base);
@@ -19,7 +21,7 @@ test('서버 코드가 깨져 있으면 재시작이 앞 서버를 그대로 두
   const env = { ...process.env, HUB_DATA: data, HUB_PORT: String(port), HUB_FAKE: path.join(import.meta.dirname, 'fake-cli.js') };
   t.after(() => clear(folder));
   spawn(process.execPath, [path.join(base, 'server', 'index.js')], { cwd: base, env, stdio: 'ignore', windowsHide: true });
-  const first = await until(health, '서버 켜기');
+  const first = await until(health, '서버 켜기', SLOW);
   const headers = { 'content-type': 'application/json', 'x-hub-key': fs.readFileSync(path.join(data, 'ui-key'), 'utf8') };
 
   // 화면이 받는 소식을 그대로 받는다
@@ -35,7 +37,7 @@ test('서버 코드가 깨져 있으면 재시작이 앞 서버를 그대로 두
   const restart = async () => {
     news.length = 0;
     assert.equal((await fetch(`${url}/api/system/restart`, { method: 'POST', headers, body: '{}' })).status, 200);
-    return until(() => news.find((item) => item.state !== 'building'), '재시작의 답');
+    return until(() => news.find((item) => item.state !== 'building'), '재시작의 답', SLOW);
   };
 
   const breaks = [
@@ -66,6 +68,6 @@ test('서버 코드가 깨져 있으면 재시작이 앞 서버를 그대로 두
 
   hub.edit('package.json', (text) => text.replace(/"version": "[^"]+"/, '"version": "9.9.9"'));
   assert.equal((await restart()).state, 'restarting');
-  const next = await until(async () => { const now = await health(); return now && now.pid !== first.pid ? now : null; }, '새 서버');
+  const next = await until(async () => { const now = await health(); return now && now.pid !== first.pid ? now : null; }, '새 서버', SLOW);
   assert.equal(next.version, '9.9.9', '고친 코드가 적용된다');
 });

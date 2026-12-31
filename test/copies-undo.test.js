@@ -45,9 +45,10 @@ test('뒤에 다른 작업이 같은 곳을 또 고쳤거나 똑같이 고친 �
   await h.finish(a); await h.finish(b);
   const merged = text(line(2, '같음'), line(10, '나'));
   assert.equal(h.read('a.txt'), merged);
-  const [item] = await preview(h, { issueId, assignmentId: a });
-  assert.equal(item.state, 'busy');
+  const [item, other] = await preview(h, { issueId, assignmentId: a });
+  assert.deepEqual([item.state, item.by.map((owner) => owner.assignmentId), item.choices, other.state], ['stuck', [b], ['skip'], 'ready'], '사본에서 합친 파일은 통째로 돌리는 길을 주지 않는다');
   assert.match(item.why, new RegExp(`뒤에 합친 배정 #${b} 화면 도 똑같이 고친 줄`));
+  await assert.rejects(undo(h, { issueId, assignmentId: a, whole: { 'a.txt': item.now } }), /똑같이 고친 줄/);
   await assert.rejects(undo(h, { issueId, assignmentId: a, force: true }), /똑같이 고친 줄/);
   assert.deepEqual([h.read('a.txt'), h.read('c.txt')], [merged, '하나\n'], '함께 되돌리려던 다른 파일도 그대로다');
   await undo(h, { issueId, assignmentId: b });
@@ -108,9 +109,10 @@ test('겹친 것을 AI 가 풀어 합쳤어도, 똑같이 고친 줄은 말없�
   await keepsBoth(h, [a, b], /똑같이 고친 줄/, { middle: text(line(2, '같음'), line(8, '가')) });
 });
 
-test('이미 똑같아서 뒤 배정이 넣을 것이 없었어도, 그 배정도 고친 줄은 말없이 지우지 않는다', { timeout: 240_000 }, async (t) => {
-  // 같은 문제의 두 배정, 다른 문제의 두 배정, 똑같이 만든 파일
-  for (const kind of ['같은 문제', '다른 문제', '새 파일']) {
+test('이미 똑같아서 뒤 배정이 넣을 것이 없었어도, 그 배정도 고친 줄은 말없이 지우지 않는다', { timeout: 240_000, concurrency: 3 }, async (all) => {
+  // 같은 문제의 두 배정, 다른 문제의 두 배정, 똑같이 만든 파일.
+  // 저장소를 셋 만들어 git 을 300번쯤 띄운다. 차례로 돌리면 PC 가 바쁠 때 제한 시간을 넘으므로, 서로 상관없는 셋을 함께 돌린다
+  await Promise.all(['같은 문제', '다른 문제', '새 파일'].map((kind) => all.test(kind, async (t) => {
     const h = await copyRoom(t, kind === '새 파일' ? { 'x.txt': 'x\n' } : { 'a.txt': LINES });
     const one = await h.give(kind === '다른 문제' ? ['하나'] : ['하나', '둘']);
     const [a, b] = kind === '다른 문제' ? [one.ids[0], (await h.give(['둘'])).ids[0]] : one.ids;
@@ -121,10 +123,10 @@ test('이미 똑같아서 뒤 배정이 넣을 것이 없었어도, 그 배정�
     assert.deepEqual(changesView(h.hub, h.get(b).issue_id).files.map((file) => file.path), kind === '다른 문제' ? [] : ['a.txt']);
     await keepsBoth(h, [a, b], kind === '다른 문제' ? /똑같이 고친 줄[^]*직접 고쳐 주세요/ : /똑같이 고친 줄[^]*뒤에 고친 작업을 먼저/, { middle, start: kind === '새 파일' ? null : LINES });
     assert.deepEqual(h.rows(b).map((row) => row.before_hash === row.after_hash), [true], '바뀐 것은 없어도 고쳤다는 것은 적힌다');
-    if (kind === '다른 문제') continue;
+    if (kind === '다른 문제') return;
     await undo(h, { issueId: one.id });
     assert.equal(h.read('a.txt'), kind === '새 파일' ? null : LINES, '문제 전체는 한 번에 된다');
-  }
+  })));
 });
 
 test('뒤 배정이 같은 파일의 다른 줄을 고쳤거나, 똑같이 고쳤던 줄을 버렸으면 막지 않는다', { timeout: 240_000 }, async (t) => {
@@ -266,14 +268,36 @@ test('똑같이 지운 줄과 똑같이 만든 문서도 둘 다 되돌려야 �
   assert.deepEqual([h.read(DOC), h.read('ARCHITECTURE.md')], [LINES, null]);
 });
 
-test('사본 방식을 켜기 전에 적힌 변경은 전처럼 되돌린다', { timeout: 60_000 }, async (t) => {
+test('사본 방식을 켜기 전에 적힌 변경도 그것만 빠지고, 겹치면 뒤에 고친 것이 사라지는 것을 보고 골라야 통째로 돌아간다', { timeout: 60_000 }, async (t) => {
   const h = await copyRoom(t, { 'a.txt': LINES }, { on: false });
   const { id: issueId, ids: [a] } = await h.give(['하나']);
   h.edit(a, 'a.txt', line(2, '가')); await h.finish(a);
   h.store.update('projects', h.project, { copies: 1 });
+  assert.equal((await landedUndo(h.hub, { issueId })).size, 0, '뒤에 고친 것이 없으면 셈할 것이 없다');
   h.put({ 'a.txt': line(6, '사용자')(h.read('a.txt')) });
-  assert.equal((await landedUndo(h.hub, { issueId })).size, 0);
-  await assert.rejects(undo(h, { issueId }), /다른 곳에서 또 바뀐 파일/);
-  await undo(h, { issueId, force: true });
+  const { id } = await undo(h, { issueId });
+  assert.equal(h.read('a.txt'), text(line(6, '사용자')));
+  revertUndo(h.hub, id);
+  h.put({ 'a.txt': line(2, '사용자')(h.read('a.txt')) });
+  const now = h.read('a.txt');
+  for (const force of [false, true]) await assert.rejects(undo(h, { issueId, force }), /이것만 되돌릴 수 없습니다/);
+  assert.equal(h.read('a.txt'), now);
+  const [item] = await preview(h, { issueId });
+  assert.deepEqual(item.choices, ['whole']);
+  await undo(h, { issueId, whole: { 'a.txt': item.now } });
   assert.equal(h.read('a.txt'), LINES);
+});
+
+test('원본에서 고친 배정 뒤에 사본에서 똑같이 고쳐 합쳤으면, 파일이 그대로여도 그 줄을 말없이 지우지 않는다', { timeout: 120_000 }, async (t) => {
+  const h = await copyRoom(t, { 'a.txt': LINES });
+  const two = await h.give(['사본에서']);
+  h.store.update('projects', h.project, { copies: 0 });
+  const one = await h.give(['원본에서']);
+  h.edit(two.ids[0], 'a.txt', line(2, '같음')); h.edit(one.ids[0], 'a.txt', line(2, '같음'));
+  await h.finish(one.ids[0]); h.advance(1000); await h.finish(two.ids[0]);
+  assert.deepEqual(h.rows(two.ids[0]).map((row) => row.before_hash === row.after_hash), [true]);
+  const [item] = await preview(h, { issueId: one.id });
+  assert.deepEqual([item.state, item.by.map((owner) => owner.assignmentId), item.choices], ['stuck', two.ids, ['whole']]);
+  await assert.rejects(undo(h, { issueId: one.id, force: true }), /똑같이 고친 줄/);
+  assert.equal(h.read('a.txt'), text(line(2, '같음')));
 });

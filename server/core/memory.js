@@ -4,18 +4,28 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RuleError } from './states.js';
 import { normalizePath, normalizePaths, overlaps } from './paths.js';
-import { JOURNAL, RULES_LIMIT, SECTION, addItem, blank, itemsOf, parseProfile, removeItem, safeName } from '../files/profiles.js';
+import { JOURNAL, RULES_LIMIT, SECTION, addItem, blank, idOf, itemsOf, parseProfile, safeName, takeItems } from '../files/profiles.js';
 import { grams, likeness } from '../shared/words.js';
 import { maybeTidy } from './tidy.js';
+import { liveRules } from './questions.js';
 import { folderOf } from './areas.js';
 
 const FACTS_LIMIT = 2000;
 const SHARED_LIMIT = 600; // FACTS_LIMIT 가운데 다른 담당의 사실에 남겨 두는 몫. 내 기억이 많아도 맡은 경로의 사실은 보여야 한다
 const OWNER_LIMIT = 500; // 오너에게 보일 담당 한 명의 규칙. 여럿이 함께 갖는 규칙은 넣지 않고 센다
 const RELATED = 0.2;
+export const TEXT_LIMIT = 200; // 기억 한 줄. suggest_memory 의 text 와 같다(mcp/schemas.js)
 
 // '화면' 은 '화면 담당' 으로, 이미 '화면 담당' 이면 그대로 부른다
 export const callAgent = (name) => (/담당$/.test(name) ? name : `${name} 담당`);
+// 지운 담당은 본래 이름이 removed_name 에 있다(profile-edit.js 의 removeAgent)
+export const agentLabel = (agent) => callAgent(agent.removed_name ?? agent.name);
+// 지운 담당의 배정은 담당을 되돌리기 전에는 다시 일하게 하지 못한다. 그 까닭 또는 null
+export function whyAbsent(hub, agentId) {
+  const agent = agentId && hub.store.get('agents', agentId);
+  return agent?.removed_at ? `${agentLabel(agent)}은 지워져 있어 이 일을 이어 할 수 없습니다. 설정의 담당과 기억에서 담당을 먼저 되돌려야 합니다` : null;
+}
+export function checkPresent(hub, agentId) { const why = whyAbsent(hub, agentId); if (why) throw new RuleError(why); }
 
 // ── 파일과 DB 맞추기 ── 파일이 원본이고 DB 의 영역·경로는 거기서 옮겨 온 것이다
 // 이미 누가 쓰는 자리인가. 폴더나 파일이 지워져 디스크에 없어도 DB 에 적힌 것은 그 담당의 자리다. 디스크만 보면 이름이 같은 다른 프로젝트가 가져가 기억이 섞인다
@@ -80,7 +90,7 @@ export function profileOf(hub, agent) {
     // 되돌리지 못한 것이 남았으면 있던 파일이 다른 자리에 있을 수 있다. 빈 파일을 만들면 기억을 잃은 것처럼 된다
     // 새 담당이라도 이 프로젝트의 폴더가 옮겨진 채면 마찬가지다. 옛 폴더를 다시 만들면 undo 가 이미 제자리인 줄 알고 되돌리지 않는다
     if (text === null && !settled && (agent.file || awaited(hub, path.posix.dirname(file)))) throw new Error('쓰다 만 담당 파일을 아직 되돌리지 못함');
-    if (text === null) { text = blank({ title: callAgent(agent.name), area: agent.area, paths: agent.paths }); hub.profiles.write(file, text); }
+    if (text === null) { text = blank({ title: agentLabel(agent), area: agent.area, paths: agent.paths }); hub.profiles.write(file, text); }
   } catch (error) { return { ...agent, file, rule: [], fact: [], root: project.path, unreadable: error.message }; }
   const { area, paths, rule, fact } = parseProfile(text);
   const next = { file, area: area || agent.area, paths: agent.paths };
@@ -91,31 +101,34 @@ export function profileOf(hub, agent) {
 }
 export function writable(hub, agent) {
   const profile = profileOf(hub, agent);
-  if (profile.unreadable) throw new RuleError(`${callAgent(agent.name)}의 파일을 읽지 못해 아무것도 바꾸지 않았습니다. 파일을 확인한 뒤 다시 해 보세요: ${profile.unreadable}`);
+  if (profile.unreadable) throw new RuleError(`${agentLabel(agent)}의 파일을 읽지 못해 아무것도 바꾸지 않았습니다. 파일을 확인한 뒤 다시 해 보세요: ${profile.unreadable}`);
   return profile;
 }
 // 명단과 설정 화면은 영역을 늘 보이므로 읽지 못한 것을 그 앞에 적는다
 const shownArea = ({ area, unreadable }) => (unreadable ? `[담당 파일을 읽지 못해 규칙과 기억을 볼 수 없음: ${unreadable}] ${area}` : area);
-export const agentsOf = (hub, projectId) => hub.store.all('SELECT * FROM agents WHERE project_id = ? ORDER BY id', projectId).map((agent) => { const profile = profileOf(hub, agent); return { ...profile, area: shownArea(profile) }; });
+export const agentsOf = (hub, projectId) => hub.store.all('SELECT * FROM agents WHERE project_id = ? AND removed_at IS NULL ORDER BY id', projectId).map((agent) => { const profile = profileOf(hub, agent); return { ...profile, area: shownArea(profile) }; });
 
-// 담당 파일의 제목·맡은 영역·경로 줄만 바꾼다. 사용자가 손으로 적은 다른 줄은 그대로 둔다
+// 담당 파일의 제목·맡은 영역·경로 줄 가운데 이번에 달라진 것만 바꾼다. 사용자가 손으로 적은 다른 줄은 줄바꿈까지 그대로 둔다
 export function rewriteProfile(hub, agent, next) {
   const { file } = writable(hub, agent);
   writeProfiles(hub, [{ file, text: headText(hub.profiles.read(file), agent, next) }]);
 }
 export function headText(text, agent, { name, area, paths }) {
-  const lines = text.split(/\r?\n/);
-  const wanted = { '맡은 영역': area.replace(/\s+/g, ' ').trim(), 경로: paths.join(', ') };
+  const parts = text.split(/(\r?\n)/);
+  const [lines, ends] = [0, 1].map((odd) => parts.filter((_, index) => index % 2 === odd));
+  const wanted = { ...(area !== agent.area && { '맡은 영역': area.replace(/\s+/g, ' ').trim() }), ...(paths.join() !== agent.paths.join() && { 경로: paths.join(', ') }) };
   const missing = new Set(Object.keys(wanted));
   let inItems = false;
   for (const [index, line] of lines.entries()) {
     const head = /^#{1,6}\s+(.+?)\s*$/.exec(line)?.[1];
     if (head) { inItems = Object.values(SECTION).includes(head); if (head === callAgent(agent.name)) lines[index] = `# ${callAgent(name)}`; }
     const field = !inItems && /^(맡은 영역|경로)\s*:/.exec(line)?.[1];
-    if (field) { lines[index] = `${field}: ${wanted[field]}`; missing.delete(field); }
+    if (field && field in wanted) { lines[index] = `${field}: ${wanted[field]}`; missing.delete(field); }
   }
-  if (missing.size) lines.splice(/^#\s/.test(lines[0]) ? 1 : 0, 0, ...[...missing].map((field) => `${field}: ${wanted[field]}`));
-  return lines.join(text.includes('\r\n') ? '\r\n' : '\n');
+  const at = /^#\s/.test(lines[0]) ? 1 : 0;
+  lines.splice(at, 0, ...[...missing].map((field) => `${field}: ${wanted[field]}`));
+  ends.splice(at, 0, ...[...missing].map(() => (text.includes('\r\n') ? '\r\n' : '\n')));
+  return lines.map((line, index) => line + (ends[index] ?? '')).join('');
 }
 
 // 폴더와 DB 를 한 덩어리로 바꾼다. 앞에 쓰다 만 것은 옛 폴더를 가리키므로 먼저 정리한다. 못 옮기면 폴더 이름만 그대로 두고 쓴다.
@@ -177,7 +190,7 @@ export function suggest(hub, { me, issue }, items) {
   const fresh = [];
   const root = folderOf(hub, me); // 사본에서 일한 담당은 아직 원본에 없는 것도 근거로 든다
   for (const given of items) {
-    const item = { kind: given.kind, text: given.text.trim().replace(/\s+/g, ' '), where: (given.where ?? []).map((value) => value.trim()).filter(Boolean) };
+    const item = { kind: given.kind, text: given.text.trim().replace(/\s+/g, ' '), why: given.why?.trim().replace(/\s+/g, ' ') || null, where: (given.where ?? []).map((value) => value.trim()).filter(Boolean) };
     checkText(item);
     if (item.kind === 'fact' && !item.where.length) throw new RuleError(`사실에는 근거(where)가 필요합니다: '${item.text}'. 예: 'src/cart.js: cartTotal'`);
     item.where = item.where.map((value) => { const { file, names } = splitWhere(value); const inside = normalizePath(file, root); return names.length ? `${inside}: ${names.join(', ')}` : inside; });
@@ -199,23 +212,42 @@ export function forgotMemory(hub, me) {
 }
 
 // ── 사용자의 결정 ── 받아들인 일에서 나온 것만, 결과가 온 뒤에 묻는다
-export const pendingMemories = (hub, issueId) => hub.store.all(`SELECT m.* FROM memories m JOIN assignments a ON a.id = m.assignment_id
-  WHERE m.issue_id = ? AND m.status = 'pending' AND a.status = 'accepted' ORDER BY m.id`, issueId);
+export const pendingMemories = (hub, issueId) => hub.store.all(`SELECT m.* FROM memories m JOIN assignments a ON a.id = m.assignment_id JOIN agents g ON g.id = m.agent_id
+  WHERE m.issue_id = ? AND m.status = 'pending' AND a.status = 'accepted' AND g.removed_at IS NULL ORDER BY m.id`, issueId);
 
-// 파일에만 적고 DB 에는 저장하지 못한 채 꺼졌던 것이면 파일에 이미 있다
-const addOnce = (text, item) => (itemsOf(text).some((old) => old.kind === item.kind && old.text === item.text && old.where.join() === item.where.join()) ? text : addItem(text, item.kind, item));
+const equal = (a, b) => a.kind === b.kind && a.text === b.text && a.where.join() === b.where.join();
+const addOnce = (text, item) => (itemsOf(text).some((old) => equal(old, item)) ? text : addItem(text, item.kind, item));
 
-export function decideMemories(hub, issueId, { save = [], drop = [] }) {
+// 사용자가 고쳐 쓴 문장. 담당의 제안과 같은 것을 본다
+function editedText(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new RuleError('고친 문장이 비어 있습니다');
+  if (/[\r\n]/.test(value.trim())) throw new RuleError('기억은 한 줄로 적어야 합니다');
+  const text = value.trim().replace(/\s+/g, ' ');
+  if ([...text].length > TEXT_LIMIT) throw new RuleError(`고친 문장이 ${[...text].length}자입니다. ${TEXT_LIMIT}자 이하로 줄이세요`);
+  checkText({ text, where: [] });
+  return text;
+}
+
+// edits: { 기억 번호: 고친 문장 }. 기억하기로 고른 것만 고칠 수 있다
+export function decideMemories(hub, issueId, { save = [], drop = [], edits = {} }) {
+  if (edits === null || typeof edits !== 'object' || Array.isArray(edits)) throw new RuleError('고친 문장(edits)은 기억 번호와 문장의 묶음이어야 합니다');
+  const edited = new Map(Object.entries(edits).map(([id, value]) => {
+    if (!save.map(Number).includes(Number(id))) throw new RuleError('기억하기로 고른 것만 문장을 고칠 수 있습니다');
+    return [Number(id), editedText(value)];
+  }));
   return hub.store.tx(() => {
     const texts = new Map();
     const open = pendingMemories(hub, issueId);
     const chosen = [...save, ...drop].map((id) => { const item = open.find((entry) => entry.id === Number(id)); if (!item) throw new RuleError('이미 정했거나 없는 기억입니다'); return item; });
     for (const item of chosen) {
       const saved = save.map(Number).includes(item.id);
-      hub.store.update('memories', item.id, { status: saved ? 'saved' : 'dropped', decided_at: hub.now() });
+      hub.store.update('memories', item.id, { status: saved ? 'saved' : 'dropped', text: edited.get(item.id), decided_at: hub.now() });
       if (!saved) continue;
       const { file } = writable(hub, hub.store.get('agents', item.agent_id));
-      texts.set(file, addOnce(texts.get(file) ?? hub.profiles.read(file), item));
+      const before = texts.get(file) ?? hub.profiles.read(file);
+      const text = edited.get(item.id) ?? item.text;
+      // 고치다 보면 이미 있는 기억과 같은 글이 된다. 파일에만 적고 DB 에는 저장하지 못한 채 꺼졌던 것도 파일에 이미 있다
+      texts.set(file, itemsOf(before).some((old) => same(old.text) === same(text)) ? before : addItem(before, item.kind, { text, where: item.where }));
     }
     const left = new Set(pendingMemories(hub, issueId).map((item) => item.agent_id));
     if (texts.size) writeProfiles(hub, [...texts].map(([file, text]) => ({ file, text })));
@@ -227,11 +259,11 @@ export function decideMemories(hub, issueId, { save = [], drop = [] }) {
   });
 }
 
-// 정리안대로 빼고 더한다. 그 사이에 새로 저장된 것은 그대로 남는다
+// 정리안대로 빼고 더한다. 그 사이에 새로 저장된 것은 그대로 남는다. 글이 같고 근거만 다른 기억이 있을 수 있어 근거까지 같은 것만 뺀다
 export function applyTidy(hub, agentId, { removed, added }) {
   const { file } = writable(hub, hub.store.get('agents', agentId));
   let text = hub.profiles.read(file);
-  for (const item of removed) text = removeItem(text, item.kind, item.text);
+  text = takeItems(text, itemsOf(text).filter((old) => removed.some((item) => equal(old, item))).map((item) => item.id));
   for (const item of added) text = addOnce(text, item);
   writeProfiles(hub, [{ file, text }]);
 }
@@ -279,11 +311,13 @@ export function memoryText(hub, assignment, issue) {
   if (!all && !others.length && !profile.unreadable) return '';
   // 규칙은 빠뜨리면 어기게 되므로 줄이지 않는다. 길어지면 정리가 줄이자고 한다(tidy.js)
   const rules = profile.rule.map((item) => line(profile.root, item));
-  const query = [issue.title, issue.request, assignment.goal, assignment.context, ...issue.rules.map((rule) => rule.text)].join(' ');
+  const query = [issue.title, issue.request, assignment.goal, assignment.context, ...liveRules(issue).map((rule) => rule.text)].join(' ');
   const show = (entries) => entries.map(({ item }) => line(profile.root, item, item.names));
+  // 파일을 고치지 않는 조사 배정은 경로가 비어 있다. 담당의 경로로 고른다
+  const paths = assignment.paths.length ? assignment.paths : profile.paths;
   // 다른 담당의 것은 맡은 경로와 겹칠 때만 싣는다. 글만 비슷한 것은 find_memory 로 찾는다
-  const near = show(rank(others, query, assignment.paths).filter((entry) => entry.near));
-  const facts = fit(show(rank(profile.fact, query, assignment.paths)), FACTS_LIMIT - sizeOf(fit(near, SHARED_LIMIT)));
+  const near = show(rank(others, query, paths).filter((entry) => entry.near));
+  const facts = fit(show(rank(profile.fact, query, paths)), FACTS_LIMIT - sizeOf(fit(near, SHARED_LIMIT)));
   const shared = fit(near, FACTS_LIMIT - sizeOf(facts));
   const [left, leftOthers] = [all - rules.length - facts.length, others.length - shared.length];
   return ['[내 기억 · 지난 일에서 사용자가 승인한 것]', profile.unreadable && `${UNREAD}(${profile.unreadable}). 지킬 규칙이 없다고 여기지 말고, 걸릴 만한 것이 있으면 ask_up 으로 묻는다.`, rules.length && `늘 지킬 규칙. 배정에 없어도 지킨다. 배정이나 확인 항목과 어긋나면 고치기 전에 ask_up 으로 묻는다:\n${rules.join('\n')}`, facts.length && `이번 일과 관련된 사실:\n${facts.join('\n')}`,
@@ -292,7 +326,8 @@ export function memoryText(hub, assignment, issue) {
     left + leftOthers > 0 && `${left + leftOthers}개가 더 있다${leftOthers ? `(다른 담당이 알아낸 사실 ${leftOthers}개 포함)` : ''}. 필요하면 find_memory 로 찾는다.`].filter(Boolean).join('\n');
 }
 
-// 오너가 배정을 쓸 때 알아야 할 담당들의 규칙. 낡은 것은 뺀다. 여럿이 함께 갖는 것(shared)은 한 번만 적고, 빠지면 모두의 규칙이 빠지므로 글자 수로 자르지 않는다
+// 오너가 배정을 쓸 때 알아야 할 담당들의 규칙. 낡은 것은 뺀다. 여럿이 함께 갖는 것(shared)은 한 번만 적고, 빠지면 모두의 규칙이 빠지므로 글자 수로 자르지 않는다.
+// 한 담당만의 규칙(own)은 글자 수로 자르고, 그래서 빠진 개수(more)를 함께 준다
 export function rosterRules(profiles) {
   const found = new Map();
   for (const profile of profiles) {
@@ -304,9 +339,11 @@ export function rosterRules(profiles) {
     }
   }
   const all = [...found.values()];
+  const mine = new Map(profiles.map(({ id }) => [id, all.filter((rule) => rule.ids.size === 1 && rule.ids.has(id)).map((rule) => rule.text)]));
+  const own = new Map([...mine].map(([id, texts]) => [id, fit(texts, OWNER_LIMIT)]));
   return {
     shared: all.filter((rule) => rule.ids.size > 1).map(({ text, ids }) => ({ text, names: profiles.filter((profile) => ids.has(profile.id)).map((profile) => profile.name) })),
-    own: new Map(profiles.map(({ id }) => [id, fit(all.filter((rule) => rule.ids.size === 1 && rule.ids.has(id)).map((rule) => rule.text), OWNER_LIMIT)])),
+    own, more: new Map([...mine].map(([id, texts]) => [id, texts.length - own.get(id).length])),
   };
 }
 
@@ -353,6 +390,6 @@ export function memoriesPage(hub, agents, page = 1) {
 export const profileView = (hub, agent) => {
   const profile = profileOf(hub, agent);
   const { id, project_id: projectId, name, paths, file, root, rule, fact, unreadable } = profile;
-  const show = (item) => ({ text: item.text, where: item.where, stale: staleWhy(root, item) });
-  return { id, projectId, name: callAgent(name), area: shownArea(profile), paths, ...(unreadable && { unreadable }), file: hub.profiles.full(file), sections: [{ title: SECTION.rule, items: rule.map(show) }, { title: SECTION.fact, items: fact.map(show) }] };
+  const show = (kind) => (item) => ({ id: idOf({ ...item, kind }), text: item.text, where: item.where, stale: staleWhy(root, item) });
+  return { id, projectId, name: callAgent(name), plainName: name, area: shownArea(profile), paths, ...(unreadable && { unreadable }), file: hub.profiles.full(file), sections: [{ title: SECTION.rule, items: rule.map(show('rule')) }, { title: SECTION.fact, items: fact.map(show('fact')) }] };
 };

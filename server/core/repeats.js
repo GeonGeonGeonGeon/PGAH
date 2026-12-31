@@ -66,7 +66,7 @@ function editedSince(hub, assignment, id) {
 }
 
 const STOP = `이 명령은 그 사이에 고친 것 없이 ${MAX_FAILURES}번 실패해 더 돌리지 않습니다. 더 시도하지 말고 보고하고 끝내세요. 글자만 바꿔 다시 하거나 다른 방법으로 우회하지도 마세요. `
-  + '아직 도는 작업자가 있으면 그 결과까지 받은 뒤, 실패한 명령·오류 내용·짐작되는 원인·남은 일을 summary 에 적어 report 를 부릅니다. 된 것이 있으면 result: partial, 없으면 blocked 입니다. 위에서 새 지시가 오면 이 명령을 다시 돌릴 수 있습니다';
+  + '아직 도는 작업자가 있으면 그 결과까지 받은 뒤, 실패한 명령·오류 내용·짐작되는 원인·남은 일을 summary 에 적어 report 를 부릅니다. cause 는 repeat 이고, 된 것이 있으면 result: partial, 없으면 blocked 입니다. 위에서 새 지시가 오면 이 명령을 다시 돌릴 수 있습니다';
 
 // 훅이 명령을 돌리기 직전에 묻는다. 막을 것이면 { ok: false, reason }
 export function checkRepeat(hub, run, { command, shell = 'bash' }) {

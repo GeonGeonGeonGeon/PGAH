@@ -448,7 +448,7 @@ test('앞 버전이 쓰다 만 기록 파일도 새 코드가 읽어 되돌리�
 });
 
 // ── 다른 프로그램이 진짜로 잠근 파일 ── 함께 읽기도 막고 연다. 돌려준 함수를 부르면 놓는다
-const windows = { skip: process.platform !== 'win32' && '윈도우의 파일 잠금' };
+const windows = { skip: process.platform !== 'win32' && '윈도우 전용: 다른 프로그램이 연 파일을 바꿀 수 없는 것은 윈도우의 파일 잠금이다' };
 const lock = (file) => new Promise((resolve, reject) => {
   const holder = spawn('powershell.exe', ['-NoProfile', '-Command', "$f = [IO.File]::Open($env:LOCK_FILE, 'Open', 'ReadWrite', 'None'); 'locked'; [Console]::Out.Flush(); Start-Sleep 600"], { windowsHide: true, env: { ...process.env, LOCK_FILE: file } });
   const gone = new Promise((done) => { holder.once('exit', done); });
@@ -852,6 +852,41 @@ test('폴더·프로젝트·담당의 이름이 모두 같은 프로젝트 셋�
   it.clean('끈 뒤');
 });
 
+// 앞에 있던 칸만 남긴다. 새 코드가 더한 칸은 빠지고, 없어진 칸·바뀐 값·배열의 개수와 차례는 그대로 드러난다
+const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+function onlyOld(now, old) {
+  if (Array.isArray(now) && Array.isArray(old)) return now.map((item, index) => (index < old.length ? onlyOld(item, old[index]) : item));
+  if (plain(now) && plain(old)) return Object.fromEntries(Object.keys(old).filter((key) => Object.hasOwn(now, key)).map((key) => [key, onlyOld(now[key], old[key])]));
+  return now;
+}
+const sameOld = (now, old) => assert.deepEqual(onlyOld(now, old), old);
+
+test('앞 버전의 값과 견줄 때 새로 생긴 칸만 넘기고, 바뀐 값·없어진 칸과 줄·바뀐 차례는 잡는다', () => {
+  const old = { profiles: [{ projectId: 1, error: null, sections: [{ kind: 'rule', items: [{ text: '가' }, { text: '나' }] }] }, { projectId: 2, error: null, sections: [] }], rows: [[{ id: 1, name: '화면' }, { id: 2, name: '서버' }], []] };
+  const changed = (change) => { const now = structuredClone(old); change(now); return now; };
+  sameOld(changed(() => {}), old);
+  sameOld(changed(({ profiles, rows }) => {
+    Object.assign(profiles[0], { plainName: '화면', busy: false });
+    Object.assign(profiles[0].sections[0].items[1], { id: 'a', shared: [] });
+    for (const row of rows[0]) Object.assign(row, { removed_at: null, removed_name: null });
+  }), old);
+  for (const [what, change] of Object.entries({
+    '값이 바뀜': ({ rows }) => { rows[0][1].name = '딴 이름'; },
+    '깊은 값이 바뀜': ({ profiles }) => { profiles[0].sections[0].items[1].text = '다'; },
+    '빈 값에 값이 생김': ({ profiles }) => { profiles[1].error = '읽지 못함'; },
+    '값이 묶음으로 바뀜': ({ rows }) => { rows[0][0].name = { text: '화면' }; },
+    '칸이 없어짐': ({ rows }) => { delete rows[0][0].name; },
+    '빈 칸이 없어짐': ({ profiles }) => { delete profiles[0].error; },
+    '칸 이름이 바뀜': ({ rows }) => { rows[0][0].title = rows[0][0].name; delete rows[0][0].name; },
+    '줄이 없어짐': ({ rows }) => { rows[0].pop(); },
+    '줄이 늘어남': ({ rows }) => { rows[0].push({ id: 3, name: '새것' }); },
+    '비었던 표에 줄이 생김': ({ rows }) => { rows[1].push({ id: 1 }); },
+    '줄의 차례가 바뀜': ({ rows }) => { rows[0].reverse(); },
+    '기억의 차례가 바뀜': ({ profiles }) => { profiles[0].sections[0].items.reverse(); },
+    '기억이 없어짐': ({ profiles }) => { profiles[0].sections[0].items.shift(); },
+  })) assert.throws(() => sameOld(changed(change), old), assert.AssertionError, what);
+});
+
 test('고치기 앞 버전으로 쓰던 PC 가 새 코드를 풀받아도 충돌이 없고, 앞의 프로젝트·담당·기억이 그대로이며 이름 바꾸기와 다시 추가하기가 된다', { timeout: 280_000, skip: !known && '앞 커밋이 없는 저장소' }, async (t) => {
   const it = await install(t, BUSY);
   const work = path.join(it.root, '만드는 곳');
@@ -890,13 +925,17 @@ test('고치기 앞 버전으로 쓰던 PC 가 새 코드를 풀받아도 충돌
   it.git('pull', '-q', '--ff-only');
   assert.match(it.read('server/core/memory.js'), /folderUsed/);
   await it.start();
-  assert.deepEqual(await kept(), before);
+  const { disk, ...rest } = await kept();
+  const { disk: oldDisk, ...oldRest } = before;
+  assert.deepEqual(disk, oldDisk, '담당 파일은 글자 하나까지 같다');
+  sameOld(rest, oldRest);
   it.clean('풀받아 켠 뒤');
 
   const rules = async () => Object.fromEntries((await it.api('/api/profiles')).map((item) => [item.projectId, item.sections[0].items.map((entry) => entry.text)]));
   await it.api(`/api/projects/${ids[0]}`, { name: '창고' });
   await it.api(`/api/projects/${ids[1]}`, { name: '창고' });
-  assert.equal((await it.api('/api/projects', { name: '창고', path: roots[2].toUpperCase(), consent: true })).id, ids[2], '뺀 프로젝트가 돌아온다');
+  // 윈도우에서는 경로의 대소문자가 달라도 같은 폴더다
+  assert.equal((await it.api('/api/projects', { name: '창고', path: process.platform === 'win32' ? roots[2].toUpperCase() : roots[2], consent: true })).id, ids[2], '뺀 프로젝트가 돌아온다');
   await it.api(`/api/issues/${issue}/memories`, { save: (await it.api(`/api/issues/${issue}`)).memories.map((item) => item.id), drop: [] });
   const now = await rules();
   assert.deepEqual([now[ids[0]].length, now[ids[0]][0], now[ids[1]], now[ids[2]]], [2, '첫째 규칙', ['둘째 규칙'], ['셋째 규칙']]);

@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseReset } from '../reset-time.js';
 import { claudeCommand } from '../installed.js';
-import { envCause, vanished, verdictOf } from '../causes.js';
+import { causeOf, vanished, verdictOf } from '../causes.js';
 import { quoteSh } from '../shell.js';
 import { failureOf } from '../../core/stall.js';
+import { CHANGING, CHECKED, UNKNOWN } from '../../shared/tools.js';
 
 const forward = (value) => value.replace(/\\/g, '/');
 const READ_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch,Agent';
@@ -33,11 +34,11 @@ function outerInstructions(cwd) {
 export const hookCommand = ({ node, hook }, linux = process.platform !== 'win32') => (linux ? `${quoteSh(node)} ${quoteSh(hook)}` : `"${forward(node)}" "${forward(hook)}"`);
 
 function command(ctx, session) {
-  const hook = (matcher) => [{ matcher, hooks: [{ type: 'command', command: hookCommand(ctx), timeout: 86400, onFailure: 'block' }] }];
+  const hook = (matcher, mode = '') => ({ matcher, hooks: [{ type: 'command', command: `${hookCommand(ctx)}${mode}`, timeout: 86400, onFailure: 'block' }] });
   const servers = Object.fromEntries(Object.entries(ctx.servers).map(([name, server]) => [name, name === 'hub' ? { type: 'stdio', alwaysLoad: true, ...server } : server]));
   const files = {
     'mcp.json': JSON.stringify({ mcpServers: servers }),
-    'settings.json': JSON.stringify({ claudeMdExcludes: outerInstructions(ctx.cwd), hooks: { PreToolUse: hook('Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob'), PostToolUse: hook('Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell'), PostToolUseFailure: hook('Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell') } }),
+    'settings.json': JSON.stringify({ claudeMdExcludes: outerInstructions(ctx.cwd), hooks: { PreToolUse: [hook(CHECKED.join('|')), hook(UNKNOWN, ' unknown-tool')], PostToolUse: [hook(CHANGING.join('|'))], PostToolUseFailure: [hook(CHANGING.join('|'))] } }),
     'system.md': ctx.system,
     'prompt.txt': ctx.prompt,
   };
@@ -127,6 +128,12 @@ const LIMIT = /hit your\b.{0,40}\blimit|(usage|session|weekly|5-hour|opus|sonnet
 // 다른 모델로 바꾸면 된다고 하는 안내는 지금 쓴 모델만 막힌 것이다
 const ONE_MODEL = /requires usage credits|switch to another model/i;
 const LOGIN = /please run \/login|claude auth login|not logged in|invalid api key|oauth token|authentication_error|failed to authenticate|(login|session) (has )?expired/i;
+// result 의 api_error 와 CLI 가 지어낸 말의 error 에 적히는 이름 → causes.js 의 kind. 2.1.358 을 가짜 서버로 돌려 받은 것만 적는다(oauth_org_not_allowed 는 CLI 안에 든 이름). 없는 이름은 번호와 문구로 가린다
+const KINDS = {
+  usage_limit_reached: 'limit', connection_failed: 'network', no_credential: 'login',
+  billing_error: 'limit', authentication_failed: 'login', oauth_org_not_allowed: 'login', model_not_found: 'fatal',
+  invalid_request: 'mistake', overloaded: 'service', rate_limit: 'rate', server_error: 'server',
+};
 const WINDOW = { five_hour: ['five_hour', '*'], seven_day: ['seven_day', '*'], seven_day_opus: ['seven_day', 'opus'], seven_day_sonnet: ['seven_day', 'sonnet'] };
 
 function outcome({ lines, code, stderr, now }) {
@@ -136,29 +143,28 @@ function outcome({ lines, code, stderr, now }) {
   if (result && !result.is_error) return {};
   // 결과로 온 글은 CLI 가 고른 까닭이고, stderr 에는 까닭이 아닌 경고도 쌓여 있다
   const text = (result ? String(result.result ?? '') : verdictOf(stderr ?? '')).trim();
-  // 안내 글은 버전마다 달라서, CLI 가 함께 적는 분류(error)와 HTTP 번호를 먼저 본다
-  const cause = all.findLast((message) => message.type === 'assistant' && message.message?.model === '<synthetic>' && message.error)?.error ?? null;
-  const status = result?.api_error_status ?? null;
   const info = all.findLast((message) => message.type === 'rate_limit_event')?.rate_limit_info;
-  // 429 는 잠깐 몰린 것일 수도 있다. 한도가 거절(rejected)로 왔을 때만 한도로 본다
-  if (LIMIT.test(text) || cause === 'billing_error' || ((cause === 'rate_limit' || status === 429) && info?.status === 'rejected')) {
-    const [window, scope] = WINDOW[info?.rateLimitType] ?? [];
-    const named = text.match(/\b(opus|sonnet) limit/i)?.[1].toLowerCase();
-    const byText = parseReset(text, now);
-    const byEvent = info?.status === 'rejected' && info.resetsAt ? info.resetsAt * 1000 : null;
-    return { limit: { scope: ONE_MODEL.test(text) ? 'model' : named ?? (info?.status === 'rejected' ? scope : null) ?? '*', window: /weekly|week/i.test(text) ? 'seven_day' : /session|5-hour/i.test(text) ? 'five_hour' : window ?? null, resetsAt: byEvent ?? byText } };
-  }
   // 결과 없이 끝났으면 경고가 앞에 쌓인 stderr 라, 까닭이 있는 끝을 남긴다
   const message = (result ? text.slice(0, 400) : text.slice(-400)) || `CLI 가 종료 코드 ${code} 로 끝남`;
-  if (/no conversation found|session .*not found/i.test(message)) return { error: { kind: 'session', message } };
-  // 쓸 수 없는 모델은 기다려도 풀리지 않는다. 설정을 바꿔야 한다
-  if (cause === 'model_not_found' || /issue with the selected model/i.test(message)) return { error: { kind: 'fatal', message } };
-  if (['authentication_failed', 'oauth_org_not_allowed'].includes(cause) || status === 401 || LOGIN.test(message)) return { error: { kind: 'login', message } };
+  // 안내 글은 버전마다 달라서, CLI 가 함께 적는 분류와 HTTP 번호를 먼저 본다. 하위 에이전트가 만난 오류는 이 실행이 멈춘 까닭이 아니다
+  const sorted = all.findLast((item) => item.type === 'assistant' && item.message?.model === '<synthetic>' && item.error && !item.parent_tool_use_id)?.error;
+  const status = result?.api_error_status ?? null;
+  const named = KINDS[result?.api_error] ?? KINDS[sorted] ?? null;
+  // 429 는 잠깐 몰린 것일 수도 있다. 한도가 거절(rejected)로 왔으면 한도다
+  const kind = (named === 'rate' || (!named && status === 429)) && info?.status === 'rejected' ? 'limit' : named;
+  const cause = causeOf({ kind, status }, { limit: LIMIT.test(text), fatal: /issue with the selected model/i.test(message), login: LOGIN.test(message) }, message);
+  if (cause === 'limit') {
+    const [window, scope] = WINDOW[info?.rateLimitType] ?? [];
+    const model = text.match(/\b(opus|sonnet) limit/i)?.[1].toLowerCase();
+    const byText = parseReset(text, now);
+    const byEvent = info?.status === 'rejected' && info.resetsAt ? info.resetsAt * 1000 : null;
+    return { limit: { scope: ONE_MODEL.test(text) ? 'model' : model ?? (info?.status === 'rejected' ? scope : null) ?? '*', window: /weekly|week/i.test(text) ? 'seven_day' : /session|5-hour/i.test(text) ? 'five_hour' : window ?? null, resetsAt: byEvent ?? byText } };
+  }
+  if (!kind && !status && /no conversation found|session .*not found/i.test(message)) return { error: { kind: 'session', message } };
+  // 쓸 수 없는 모델(fatal)은 기다려도 풀리지 않는다. 설정을 바꿔야 한다
+  if (cause === 'fatal' || cause === 'login') return { error: { kind: cause, message } };
   if (!result && vanished(code, stderr ?? '')) return { error: { kind: 'lost', message } };
-  // 요청 자체를 물린 것(400 등)은 다시 보내도 같다
-  if (status >= 400 && status < 500 && ![408, 429].includes(status)) return { error: { message } };
-  const kind = envCause(message) ?? (['server_error', 'overloaded', 'rate_limit'].includes(cause) || status ? 'service' : null);
-  return { error: { ...(kind && { kind }), message } };
+  return { error: { ...(cause && cause !== 'mistake' && { kind: cause }), message } };
 }
 
 export default { id: 'claude', editTool: 'Edit·Write 도구', shell: 'bash', hold: false, start: (ctx) => command(ctx, null), resume: (ctx, session) => command(ctx, session), once, versions, events, outcome };

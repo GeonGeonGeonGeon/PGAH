@@ -1,5 +1,6 @@
 // 화면이 보는 자료와 화면에서 누르는 동작. 토큰도 프로세스도 쓰지 않는다.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -12,7 +13,7 @@ import { parseAnswers } from '../server/shared/answers.js';
 import { countLines } from '../server/shared/line-diff.js';
 import { describeTool, nowText } from '../server/core/describe.js';
 import { decide, requestApproval } from '../server/core/approvals.js';
-import { answerFromUser } from '../server/core/questions.js';
+import { answerFromUser, userAnswers } from '../server/core/questions.js';
 import { addAgent, complete, createIssue, hold, keepStall, retry, sendMessage, setAgentModel, setIssueModels, stop, stopIssue, undoComplete } from '../server/core/control.js';
 import { saveSettings } from '../server/core/settings.js';
 import { addTool, setTool } from '../server/core/tools.js';
@@ -85,7 +86,8 @@ test('답할 것: 질문 → 완료대기로 바뀌고, 보류하면 빠졌다�
   assert.ok(state(h).issues[0].heldAt);
   assert.deepEqual(sendMessage(h.hub, id, { text: '1. 추천대로 2. B' }), { answered: 2 });
   assert.equal(state(h).issues[0].heldAt, null, '답하면 보류가 풀린다');
-  assert.equal(h.hub.store.get('issues', id).rules.map((rule) => rule.text).join(), '취소한 주문도 보일까요? → 가,순서는? → 나');
+  assert.deepEqual(h.hub.store.get('issues', id).rules, []);
+  assert.deepEqual(userAnswers(h.hub, id).map((item) => `${item.text} → ${item.answer}`), ['취소한 주문도 보일까요? → 가', '순서는? → 나']);
   h.ok(root, 'report', { result: 'done', summary: '원인은 두 번 불러오기입니다\n- 바뀐 것: 없음' });
   h.end(root);
   assert.deepEqual(state(h).todos.map((item) => [item.label, item.text]), [['완료대기', '원인은 두 번 불러오기입니다']]);
@@ -329,7 +331,8 @@ test('단추 대신 말로 답하면 오너가 그 말로 질문을 닫는다', 
   assert.match(h.prompt(root), /사용자에게 물어 둔 질문[\s\S]*Q1 취소한 주문도[\s\S]*Q2 순서는/);
   h.ok(root, 'answer', { id: 'Q1', answer: '숨김', basis: '사용자의 말' });
   assert.deepEqual(view(h, id).questions.map((item) => item.text), ['순서는?']);
-  assert.equal(h.hub.store.get('issues', id).rules[0].text, '취소한 주문도 보일까요? → 숨김');
+  assert.deepEqual(h.hub.store.get('issues', id).rules, []);
+  assert.deepEqual(userAnswers(h.hub, id).map((item) => `${item.text} → ${item.answer}`), ['취소한 주문도 보일까요? → 숨김']);
 });
 
 test('실패를 올리면 다시 시도하거나 줄인 배정으로 바꿔 시작한다', async () => {
@@ -505,6 +508,7 @@ test('알림과 단축키 설정은 서버에 저장하고 이상한 키는 받�
   assert.throws(() => saveSettings(h.hub, { shortcuts: { home: 'Ctrl+W' } }), /쓸 수 없는 단축키/);
 });
 
+const CACHE = path.join(os.tmpdir(), `pgah-vite-test-${process.pid}`); // 함께 도는 다른 시험과 같은 폴더를 쓰면 서로 지운다
 // 브라우저 없이 카드를 그린다. 단추는 가짜로 바꿔 받은 값을 모으고, 눌렀을 때 서버로 갈 요청을 본다
 async function drawCards(t) {
   const root = fileURLToPath(new URL('../web', import.meta.url));
@@ -517,9 +521,9 @@ async function drawCards(t) {
     './Rich.jsx': 'export const Rich = () => null;',
   };
   const fake = { name: 'fake', enforce: 'pre', resolveId: (id) => (id in fakes ? `\0fake:${id}.js` : null), load: (id) => (id.startsWith('\0fake:') ? fakes[id.slice(6, -3)] : null) };
-  const vite = await createServer({ root, configFile: path.join(root, 'vite.config.js'), cacheDir: path.join(os.tmpdir(), 'pgah-vite-test'), logLevel: 'error', appType: 'custom', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, ssr: { noExternal: [/^@astryxdesign/] }, plugins: [fake] });
+  const vite = await createServer({ root, configFile: path.join(root, 'vite.config.js'), cacheDir: CACHE, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, ssr: { noExternal: [/^@astryxdesign/] }, plugins: [fake] });
   const { fetch } = globalThis;
-  t.after(async () => { globalThis.fetch = fetch; delete globalThis.cardButtons; await vite.close(); });
+  t.after(async () => { globalThis.fetch = fetch; delete globalThis.cardButtons; await vite.close(); fs.rmSync(CACHE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const sent = [];
   globalThis.fetch = async (url, { body }) => { sent.push([url, JSON.parse(body)]); return Response.json({ ok: true }); };
   const { Cards } = await vite.ssrLoadModule('/src/Cards.jsx');

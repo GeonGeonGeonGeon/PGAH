@@ -143,7 +143,7 @@ export async function isSameProcess(pid, startedAt, outFile = null) {
 
 // ── 명령이 일하는 중인지 재기 ── 헛돌기 판정(core/stall.js)이 결과를 오래 기다리는 명령에만 쓴다
 
-// 한 줄에 하나씩 '번호 부모 콘솔 태어난시각 CPU(ms) 내보낸바이트 HUB_RUN_DIR(base64)'. 열 수 없는 것(시스템, 다른 계정)은 빠진다.
+// 한 줄에 하나씩 '번호 부모 콘솔 태어난시각 CPU(ms) 내보낸바이트 도구서버의것(0·1) HUB_RUN_DIR(base64)'. 열 수 없는 것(시스템, 다른 계정)은 빠진다.
 // Git Bash 는 중간 프로세스를 없애 부모 번호가 끊기고 자기 프로그램에는 표시도 물려주지 않는다. 그래서 표시와 숨은 콘솔(conhost)로도 찾는다(kill-tree.ps1 과 같은 까닭)
 const TABLE = `Add-Type -TypeDefinition '
 using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
@@ -153,13 +153,16 @@ public static class Table {
   [DllImport("kernel32")] static extern bool ReadProcessMemory(IntPtr process, IntPtr from, byte[] to, IntPtr size, out IntPtr read);
   [DllImport("kernel32")] static extern bool GetProcessIoCounters(IntPtr process, out Io io);
   static long Pointer(IntPtr process, long at) { var bytes = new byte[8]; IntPtr read; return ReadProcessMemory(process, new IntPtr(at), bytes, new IntPtr(8), out read) ? BitConverter.ToInt64(bytes, 0) : 0; }
-  static string Mark(IntPtr process, long peb) {
-    long parameters = Pointer(process, peb + 0x20); if (parameters == 0) return "";
+  static string[] Variables(IntPtr process, long peb) {
+    long parameters = Pointer(process, peb + 0x20); if (parameters == 0) return new string[0];
     long at = Pointer(process, parameters + 0x80), size = Pointer(process, parameters + 0x3F0);
-    if (at == 0 || size <= 0 || size > 1 << 24) return "";
+    if (at == 0 || size <= 0 || size > 1 << 24) return new string[0];
     var bytes = new byte[size]; IntPtr read;
-    if (!ReadProcessMemory(process, new IntPtr(at), bytes, new IntPtr(size), out read)) return "";
-    foreach (var line in Encoding.Unicode.GetString(bytes).Split((char)0)) if (line.StartsWith("HUB_RUN_DIR=", StringComparison.OrdinalIgnoreCase)) return Convert.ToBase64String(Encoding.UTF8.GetBytes(line.Substring(12)));
+    if (!ReadProcessMemory(process, new IntPtr(at), bytes, new IntPtr(size), out read)) return new string[0];
+    return Encoding.Unicode.GetString(bytes).Split((char)0);
+  }
+  static string Value(string[] lines, string name) {
+    foreach (var line in lines) if (line.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)) return line.Substring(name.Length + 1);
     return "";
   }
   public static string Read() {
@@ -170,31 +173,44 @@ public static class Table {
         IntPtr open = item.Handle; var basic = new IntPtr[6]; var console = new IntPtr[1]; Io io;
         if (NtQueryInformationProcess(open, 0, basic, 6 * IntPtr.Size, IntPtr.Zero) != 0 || !GetProcessIoCounters(open, out io)) continue;
         NtQueryInformationProcess(open, 49, console, IntPtr.Size, IntPtr.Zero);
-        text.AppendLine(string.Join(" ", new object[] { item.Id, basic[5].ToInt64(), console[0].ToInt64() & ~3L, new DateTimeOffset(item.StartTime).ToUnixTimeMilliseconds(), (long)item.TotalProcessorTime.TotalMilliseconds, io.written, Mark(open, basic[1].ToInt64()) }));
+        var lines = Variables(open, basic[1].ToInt64());
+        text.AppendLine(string.Join(" ", new object[] { item.Id, basic[5].ToInt64(), console[0].ToInt64() & ~3L, new DateTimeOffset(item.StartTime).ToUnixTimeMilliseconds(), (long)item.TotalProcessorTime.TotalMilliseconds, io.written, Value(lines, "HUB_HELPER") == "" ? 0 : 1, Convert.ToBase64String(Encoding.UTF8.GetBytes(Value(lines, "HUB_RUN_DIR"))) }));
       } catch (Exception) { }
     }
     return text.ToString();
   }
 }'; [Table]::Read()`;
 
+// 도구 서버(MCP)와 그것이 띄운 상주 프로세스에 물려주는 환경변수(runner.js). AI 가 시킨 명령이 아니라서 남은 명령으로 알리지 않는다
+export const HELPER = { HUB_HELPER: '1' };
+const isHelper = (pid) => { try { return /(?:^|\0)HUB_HELPER=[^\0]/.test(fs.readFileSync(`/proc/${pid}/environ`, 'utf8')); } catch { return false; } };
+
 // 지금 도는 프로세스 모두. 읽지 못했으면 빈 배열이다
-export async function readProcesses() {
+export const readProcesses = async () => (await scan()).list;
+// late 는 답이 늦어 읽지 못한 것이다. PC 가 바쁜 탓일 수 있어 다시 볼 만하다
+export async function scan() {
   if (LINUX) {
     const table = processTable();
-    return table.list().filter((item) => !isDead(item)).map((item) => ({ pid: item.pid, ppid: item.ppid, console: 0, born: table.bornAt(item), ...table.used(item.pid), mark: table.mark(item.pid) }));
+    const list = table.list().filter((item) => !isDead(item)).map((item) => {
+      const mark = table.mark(item.pid);
+      return { pid: item.pid, ppid: item.ppid, console: 0, born: table.bornAt(item), ...table.used(item.pid), helper: mark !== null && isHelper(item.pid), mark };
+    });
+    return { late: false, list };
   }
-  const { text } = await powershell(TABLE);
-  return [...text.matchAll(/^(\d+) (\d+) (\d+) (\d+) (\d+) (\d+) ([\w+/=]*)\r?$/gm)].map(([, ...columns]) => {
-    const [pid, ppid, host, born, cpu, out] = columns.map(Number);
-    return { pid, ppid, console: host, born, cpu, out, mark: columns[6] ? Buffer.from(columns[6], 'base64').toString('utf8') : null };
+  const { late, text } = await powershell(TABLE);
+  const list = [...text.matchAll(/^(\d+) (\d+) (\d+) (\d+) (\d+) (\d+) ([01]) ([\w+/=]*)\r?$/gm)].map(([, ...columns]) => {
+    const [pid, ppid, host, born, cpu, out, helper] = columns.map(Number);
+    return { pid, ppid, console: host, born, cpu, out, helper: helper === 1, mark: columns[7] ? unpack(columns[7]) : null };
   });
+  return { late, list };
 }
+const unpack = (text) => Buffer.from(text, 'base64').toString('utf8');
 
 const BORN_SLACK_MS = 2000; // 호출의 시각은 허브가 출력을 읽은 때라 프로세스가 먼저 태어나기도 한다
 const flat = (dir) => dir.replace(/\\/g, '/').toLowerCase();
 
-// 그 실행(root 는 CLI, dir 은 실행 폴더)에서 since 뒤에 태어난 프로세스. CLI 자신과 처음에 함께 뜬 MCP 서버는 먼저 태어나 저절로 빠진다
-export function startedSince(list, { root, dir, since }) {
+// isSeed 인 것과 거기서 나온 것(자식, 그 콘솔에 붙은 것)을 가리는 함수
+function family(list, isSeed) {
   const byPid = new Map(list.map((item) => [item.pid, item]));
   const known = new Map();
   const mine = (item) => {
@@ -203,11 +219,120 @@ export function startedSince(list, { root, dir, since }) {
     known.set(item.pid, false);
     const parent = byPid.get(item.ppid);
     // 번호는 다시 쓰이므로 자식보다 늦게 태어난 것은 부모가 아니다
-    const found = item.pid === root || (item.mark !== null && flat(item.mark) === flat(dir)) || (parent?.born <= item.born && mine(parent)) || mine(byPid.get(item.console));
+    const found = isSeed(item) || (parent?.born <= item.born && mine(parent)) || mine(byPid.get(item.console));
     known.set(item.pid, found);
     return found;
   };
+  return mine;
+}
+const isFrom = (dir) => (item) => item.mark !== null && flat(item.mark) === flat(dir);
+
+// 그 실행(root 는 CLI, dir 은 실행 폴더)에서 since 뒤에 태어난 프로세스. CLI 자신과 처음에 함께 뜬 MCP 서버는 먼저 태어나 저절로 빠진다
+export function startedSince(list, { root, dir, since }) {
+  const mine = family(list, (item) => item.pid === root || isFrom(dir)(item));
   return list.filter((item) => item.pid !== root && item.born >= since - BORN_SLACK_MS && mine(item));
+}
+
+// ── 일을 마친 뒤에도 도는 명령 ── 끄지 않고 이름만 알린다(runner.js 의 #lookLeft)
+
+// 끝난 실행이 남긴 것. 도구 서버가 띄운 것은 뺀다
+export function leftBehind(list, dir) {
+  const [mine, helper] = [family(list, isFrom(dir)), family(list, (item) => item.helper)];
+  return list.filter((item) => mine(item) && !helper(item));
+}
+
+const CONSOLE = /^(conhost|OpenConsole)$/i;
+const trimExe = (name) => name.replace(/\.exe$/i, '');
+const baseOf = (file) => file.split(/[\\/]/).at(-1);
+
+// 윈도우의 명령줄을 프로그램이 받는 인자로 나눈다. 따옴표 앞의 역슬래시만 특별하다
+export function argsOf(line) {
+  const args = [];
+  let [now, quoted] = [null, false];
+  for (const [, slashes, mark, space, other] of line.matchAll(/(\\*)(?:(")|(\s)|([^\\"\s]|$))/g)) {
+    if (slashes) now = (now ?? '') + (mark ? '\\'.repeat(slashes.length >> 1) : slashes);
+    if (mark) { if (slashes.length % 2) now += '"'; else { now ??= ''; quoted = !quoted; } }
+    else if (space && !quoted) { if (now !== null) args.push(now); now = null; }
+    else if (space || other) now = (now ?? '') + (space ?? other);
+  }
+  if (now !== null) args.push(now);
+  return args;
+}
+
+// 이 프로세스들의 이름과 인자. 그사이 끝난 것은 빠진다. 읽지 못했으면 null. 인자에는 비밀값이 들 수 있으니 적거나 보내지 말고 namesOf 로만 쓴다
+export async function commandsOf(items) {
+  const about = ({ pid, ppid, born }, name, args) => ({ pid, parent: ppid, born, name, args });
+  if (LINUX) {
+    return items.flatMap((item) => {
+      const at = (name) => `/proc/${item.pid}/${name}`;
+      try {
+        const [first, ...rest] = fs.readFileSync(at('cmdline'), 'utf8').replace(/\0+$/, '').split('\0');
+        // npm 은 제 명령줄을 'npm run dev' 한 덩어리로 바꿔 적는다
+        const args = /^npm /.test(first) ? ['npm-cli.js', ...first.split(' ').slice(1)] : rest;
+        return [about(item, baseOf(fs.readlinkSync(at('exe'))).replace(/ \(deleted\)$/, ''), args)];
+      } catch { return []; }
+    });
+  }
+  const { ok, text } = await powershell(`$ids = ${items.map((item) => item.pid).join(',')}; function Pack([string]$text) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) }; Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { "$($_.ProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()) $(Pack $_.Name) $(Pack $_.CommandLine)" }`);
+  if (!ok) return null;
+  const byPid = new Map(items.map((item) => [item.pid, item]));
+  return [...text.matchAll(/^(\d+) (\d+) ([\w+/=]+) ([\w+/=]*)\r?$/gm)].flatMap(([, pid, born, name, line]) => {
+    const item = byPid.get(Number(pid));
+    return !item || Math.abs(item.born - Number(born)) > 1000 || CONSOLE.test(trimExe(unpack(name))) ? [] : [about(item, trimExe(unpack(name)), argsOf(unpack(line)).slice(1))];
+  });
+}
+
+// 인자 가운데 실행할 파일의 자리. takes 는 값을 따로 받는 옵션, stop 은 뒤가 파일이 아니라 코드인 옵션이다. 파일이 아니면 -1
+function scriptAt(args, { ext, takes = /^$/, stop }) {
+  for (let at = 0; at < args.length; at += 1) {
+    if (stop.test(args[at])) return -1;
+    if (takes.test(args[at])) at += 1;
+    else if (!/^[-+]./.test(args[at])) return ext.test(args[at]) ? at : -1;
+  }
+  return -1;
+}
+const NODE = { ext: /\.[cm]?[jt]sx?$/i, stop: /^(-[ep]|-pe|--eval|--print)(=|$)/, takes: /^(-r|-C|--require|--import|--loader|--experimental-loader|--conditions|--env-file|--env-file-if-exists|--inspect-port|--title|--watch-path)$/ };
+const PYTHON = { ext: /\.pyw?$/i, stop: /^-\w*[cm]/, takes: /^-[WX]$/ };
+const SHELL = { ext: /\.(sh|bash|zsh)$/i, stop: /^-[a-z]*c[a-z]*$/, takes: /^([-+][oO]|--rcfile|--init-file)$/ };
+const POWERSHELL = { ext: /\.ps1$/i, stop: /^[-/](c|com\w*|cwa|e|ec|en\w*)$/i, takes: /^[-/](ex\w*|ep|w|win\w*|v|ver\w*|inp\w*|of|out\w*|config\w*|wd|work\w*)$/i };
+
+// 알림에 적을 이름. 인자에는 비밀번호나 토큰이 들 수 있어, 실행한 파일의 이름과 npm 스크립트·파이썬 모듈의 이름만 적고 나머지는 버린다
+export function commandName({ name, args }) {
+  const file = (rules) => { const at = scriptAt(args, rules); return at < 0 ? name : `${name} ${baseOf(args[at])}`; };
+  if (/^node$/i.test(name)) {
+    const at = scriptAt(args, NODE);
+    if (at < 0) return name;
+    if (baseOf(args[at]) === 'npx-cli.js') return 'npx';
+    if (baseOf(args[at]) !== 'npm-cli.js') return file(NODE);
+    const [verb, script = ''] = args.slice(at + 1);
+    if (/^(start|test)$/.test(verb)) return `npm ${verb}`;
+    return /^run(-script)?$/.test(verb) && /^\w[\w:.-]*$/.test(script) ? `npm run ${script}` : 'npm';
+  }
+  if (/^py(thon)?[\d.]*w?$/i.test(name)) return args[0] === '-m' && /^\w[\w.]*$/.test(args[1]) ? `${name} -m ${args[1]}` : file(PYTHON);
+  if (/^(ba|z|da)?sh$/i.test(name)) return file(SHELL);
+  // -File 이 없으면 파일이 아니라 명령일 수 있다
+  if (/^(powershell|pwsh)$/i.test(name)) return args.some((item) => /^[-/]f(i|il|ile)?$/i.test(item)) ? file(POWERSHELL) : name;
+  return name;
+}
+
+// 다른 명령을 띄우기만 하는 것. 제 이름보다 그 아래의 것이 무엇인지 알려 준다
+const WRAPPER = /^((ba|z|da)?sh|cmd|powershell|pwsh|nohup|setsid|env|timeout|winpty)$/i;
+// git 이 스스로 뒤에 띄워 두는 것
+const isGitOwn = ({ name, args }) => /^git/i.test(name) && [name, ...args].some((item) => /^(git-)?(fsmonitor--daemon|credential-cache--daemon|maintenance|gc)$/.test(item));
+const MAX_NAMES = 3;
+
+// 남은 것들을 알림에 적을 말로. 한 명령이 띄운 것은 맨 위의 것만 적는다
+export function namesOf(items) {
+  const own = family(items.map((item) => ({ ...item, ppid: item.parent, console: 0 })), isGitOwn);
+  const shown = items.filter((item) => !own(item));
+  const byPid = new Map(shown.map((item) => [item.pid, item]));
+  const parentOf = (item) => { const parent = byPid.get(item.parent); return parent && parent !== item && parent.born <= item.born ? parent : null; };
+  const tell = (item) => {
+    const below = WRAPPER.test(item.name) && commandName(item) === item.name ? shown.filter((other) => parentOf(other) === item) : [];
+    return below.length ? below.flatMap(tell) : [`${commandName(item)}(번호 ${item.pid})`];
+  };
+  const names = shown.filter((item) => !parentOf(item)).flatMap(tell);
+  return [...names.slice(0, MAX_NAMES), ...names.length > MAX_NAMES ? [`그 밖에 ${names.length - MAX_NAMES}개`] : []];
 }
 
 export const MEASURE_MS = 60_000;

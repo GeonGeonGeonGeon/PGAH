@@ -10,6 +10,15 @@
 /* 제목과 상자의 모양은 홈의 목록에만 준다. 안에 든 순환선은 제 모양을 쓴다 */
 .home > h2 { display: flex; align-items: baseline; gap: 8px; margin: 26px 0 6px; font-size: 15px; font-weight: 600; }
 .home > h2 small { font-size: 12px; font-weight: 400; color: var(--sub); }
+/* 접고 펴는 제목. 화살표는 모양일 뿐이라 글에 넣지 않는다 */
+.fold-title { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 7px; cursor: pointer; border-radius: 6px; }
+.fold-title::before { content: '▾' / ''; width: 12px; color: var(--sub); font-size: 13px; }
+.fold-title[aria-expanded="false"]::before { content: '▸' / ''; }
+.fold-title:hover::before { color: var(--color-text-primary); }
+.fold-title:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; }
+.fold-title small { font-size: 12px; font-weight: 400; color: var(--sub); }
+/* 완료한 문제의 줄에 있는 동안은 H 가 듣지 않으므로 안내도 감춘다 */
+.home:has([data-done]:focus) .can-hold { display: none; }
 .home .box:not(.bad) { padding: 3px 6px; }
 .card-line { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 8px; }
 .card-line:hover, .card-line:focus { background: var(--color-overlay-hover); }
@@ -17,15 +26,50 @@
 .card-line .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-line .total { font-size: 13px; }
 .card-line .r { flex: 0 1 auto; min-width: 0; max-width: 38%; color: var(--sub); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 'Alt+Shift+M' 처럼 긴 키는 단추 줄보다 넓다. 왼쪽 끝이 화면 밖으로 잘리지 않게 왼쪽을 맞추고 오른쪽으로 내보낸다 */
+.alt .rail .keyed[data-shortcut*='Shift']::before { left: -7px; transform: none; }
+
+/* 첫 요청 예시.누르는 것임이 보이게 하나씩 테두리를 둔다 */
+.examples { margin-top: 18px; }
+.examples p { margin: 2px 0 10px; }
+.examples .picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.examples button { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); cursor: pointer; }
+.examples button:hover { background: var(--color-overlay-hover); }
+.examples button:focus-visible { outline: 2px solid var(--color-info); outline-offset: 2px; }
+.examples button b { font-weight: 600; }
+.examples button span { color: var(--sub); font-size: 13px; line-height: 1.5; }
 
 .changes { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px; outline: none; }
 /* 파일 경로와 줄 수는 제목 줄과 목록에 이미 있다 */
 .changes .astryx-code-diff-header { display: none; }
 .remark { margin: 6px 12px; padding: 9px 12px; border: 1px solid var(--color-info); border-radius: 9px; background: var(--card); font-family: var(--font-family-body); white-space: normal; max-width: 720px; }
+/* 바뀐 까닭. 바뀐 줄을 너무 밀어내지 않게 일마다 두 줄까지만 보이고, 펼치면 모두 보인다 */
+.why-changed { margin: 0 0 8px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font-size: 13px; }
+.why-changed .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; color: var(--sub); font-size: 12px; }
+.why-changed .title .fold { margin-left: auto; color: var(--color-text-info); }
+.why-changed p { max-width: 900px; margin: 3px 0 0; white-space: pre-line; }
+.why-changed:not(.open) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* 의견 다는 방법 */
+.how { margin: 0 0 10px; padding: 5px 12px; border-left: 3px solid var(--color-info); border-radius: 4px; background: var(--blue-soft); font-size: 13px; }
+/* 변경 보기에서 읽지 못했을 때: 볼 것이 없으면 가운데에, 앞서 읽은 것이 있으면 그 위에 한 줄로. 다른 화면의 한 줄짜리 .unread 와는 다르다 */
+.not-read { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 60%; text-align: center; }
+.not-read > span { max-width: 560px; color: var(--sub); }
+.not-read.old { display: flex; flex-wrap: wrap; align-items: center; min-height: 0; margin: 0 0 8px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--color-warning) 55%, transparent); border-radius: 9px; font-size: 13px; text-align: left; }
+.not-read.old > span { flex: 1 1 220px; max-width: none; }
+/* 이름이 같은 파일을 가리는 폴더. 뒤쪽만 다를 수 있어 자르지 않고 줄을 바꾼다 */
+.line .folder { color: var(--sub); font-size: 12px; line-height: 1.35; }
+/* 좁은 화면에서는 목록이 가려져 있어 제목만이 어느 파일인지 말한다. 끝의 이름이 잘리지 않게 줄을 바꾼다 */
+@media (width < 960px) { .at-changes .top h1 { white-space: normal; } }
 .add { color: var(--color-success); }
 .del { color: var(--color-error); }
 
 .reader { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 34px; max-width: 1160px; margin: 0 auto; }
+.reader img { max-width: 100%; height: auto; vertical-align: middle; }
+/* 좁은 창의 목차. 제목 줄 아래에 있고 펴면 본문 위에 겹친다 */
+.toc-bar { display: none; }
+.toc-bar .fold { box-sizing: border-box; width: 100%; padding: 8px 22px; border-radius: 0; }
+.toc-bar .fold:focus-visible { outline-offset: -2px; }
+.toc-bar nav { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; box-sizing: border-box; max-height: min(60dvh, 460px); padding: 6px 14px 10px; overflow-y: auto; overscroll-behavior: contain; border-bottom: 1px solid var(--line); background: var(--page); box-shadow: var(--shadow-high); }
 .toc { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 110px); overflow-y: auto; }
 .drop { display: grid; justify-items: center; gap: 8px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--sub); font-size: 13px; text-align: center; }
 .diagram { display: grid; justify-items: center; margin: 10px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); overflow-x: auto; }
@@ -41,6 +85,8 @@
 .tokens .sums { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .tokens .sums b { font-size: 24px; font-weight: 600; line-height: 1.3; }
 .tokens .sums .quiet { display: inline-block; }
+.tokens .sums.past { grid-template-columns: 1fr; }
+.tokens .period { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .tokens-chart .picked { font-variant-numeric: tabular-nums; }
 .tokens-chart .picked h2 { margin: 0 0 6px; }
 .tokens-chart .picked b { font-size: 20px; font-weight: 600; }
@@ -53,6 +99,10 @@
 .tokens-chart .bars button:focus-visible { outline: 2px solid var(--color-info); outline-offset: -1px; }
 /* 아주 적게 쓴 날도 0 과 다르게 보인다 */
 .tokens-chart .bar { flex: none; width: 68%; max-width: 44px; min-height: 3px; border-radius: 3px 3px 0 0; background: var(--color-data-categorical-blue); }
+/* 추정한 몫은 빗금으로 그려 알려 준 금액 위에 얹는다 */
+.tokens-chart .guess, .tokens-chart .guess-key { background: repeating-linear-gradient(135deg, var(--color-data-categorical-blue) 0 2px, color-mix(in srgb, var(--color-data-categorical-blue) 25%, transparent) 2px 5px); }
+.tokens-chart .guess + .bar { border-radius: 0; }
+.tokens-chart .guess-key { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
 .tokens-chart .unknown { flex: none; color: var(--color-warning); font-size: 12px; font-weight: 700; line-height: 17px; }
 .tokens-chart .day { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); color: var(--sub); font-size: 11.5px; white-space: nowrap; }
 .tokens-chart .on .day { color: var(--color-text-primary); font-weight: 600; }
@@ -67,21 +117,112 @@
 .tokens-chart .week i { font-style: normal; }
 /* 양 끝의 주는 좁을 수 있다. 한 줄 아래에 안쪽으로 적고 세로줄로 잇는다 */
 .tokens-chart .week.cut::before { height: 36px; border-left: 2px solid var(--line); }
-.tokens-chart .week.now::before { height: 36px; border-right: 2px solid var(--line); }
+.tokens-chart .week.last::before { height: 36px; border-right: 2px solid var(--line); }
 .tokens-chart .week.cut span { top: 22px; left: 8px; transform: none; }
-.tokens-chart .week.now span { top: 22px; left: auto; right: 8px; transform: none; }
+.tokens-chart .week.last span { top: 22px; left: auto; right: 8px; transform: none; }
 .tokens-chart .week.on { color: var(--color-text-primary); font-weight: 600; }
 .tokens-chart .week.on::before { border-color: var(--color-data-categorical-blue); }
 .tokens-chart .none { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; text-align: center; pointer-events: none; }
+/* 나누어 보기. 막대를 옮겨도 칸의 너비가 흔들리지 않게 고정한다 */
+.shares-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+.shares-head h2 { margin: 0; }
+.shares table { width: 100%; margin-bottom: 8px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.shares th, .shares td { padding: 7px 8px; border-top: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; }
+.shares th:first-child { padding-left: 0; text-align: left; }
+.shares td:last-child, .shares th:last-child { padding-right: 0; }
+.shares thead th { border-top: 0; color: var(--sub); font-size: 12px; }
+.shares td b { display: block; font-weight: 600; }
+.shares tfoot th { font-weight: 600; }
+.shares tfoot > tr > * { border-top: 2px solid var(--line-strong); }
+/* 한도와 금액 알림 */
+.limit-of { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+.limits h3 { margin: 0; font-size: 13.5px; }
+.limits .row { align-items: flex-start; }
+.meter { display: block; height: 6px; margin: 5px 0; border-radius: 3px; background: var(--color-background-gray); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--color-data-categorical-blue); }
+.meter.over i { background: var(--color-warning); }
+.budget .form { display: grid; justify-items: start; gap: 10px; margin: 6px 0 12px; }
+.budget .form .acts { margin-top: 0; }
+.budget .so-far { margin-bottom: 10px; }
 
-.settings { columns: 2 430px; column-gap: 16px; max-width: 1320px; margin: 0 auto; }
-.settings > * { break-inside: avoid; margin-bottom: 16px; }
+/* 설정. 목차는 왼쪽에 붙어 있고, 가운데 칸이 좁으면 위에 한 줄로 놓인다 */
+.settings { --toc: 0px; display: grid; grid-template-columns: 190px minmax(0, 800px); justify-content: center; gap: 0 28px; }
+.settings-toc { position: sticky; top: 0; z-index: 5; align-self: start; display: grid; gap: 10px; max-height: calc(100dvh - 90px); overflow-y: auto; padding: 2px; }
+.restart-bar + .app .settings-toc { max-height: calc(100dvh - 170px); }
+.settings-toc nav { position: relative; display: grid; gap: 1px; }
+.settings-toc nav b { padding: 8px 10px 3px; color: var(--sub); font-size: 12px; font-weight: 400; }
+.settings-toc nav .quiet { padding: 5px 10px; }
+.settings-toc nav button { all: unset; box-sizing: border-box; padding: 5px 10px; border-radius: 8px; color: var(--sub); cursor: pointer; }
+.settings-toc nav button:hover { background: var(--color-overlay-hover); }
+.settings-toc nav button:focus-visible { outline: 2px solid var(--color-info); outline-offset: -2px; }
+.settings-toc nav button[aria-current] { background: var(--blue-soft); color: var(--color-text-primary); }
+.settings-group { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+.settings-group small { margin-left: 6px; color: var(--sub); font-size: 12.5px; font-weight: 400; }
+.settings-parts > section + section > .settings-group { margin-top: 32px; }
+.settings .part { margin-bottom: 16px; border-radius: 12px; outline: none; }
+.settings .part, .settings .row { scroll-margin-top: calc(var(--toc) + 2px); }
+/* 다 읽은 뒤에야 그려지는 상자(오래된 파일)로도 목차가 데려갈 수 있게 자리를 둔다 */
+.settings .part:empty::before { content: attr(data-name) ' · 아직 읽지 못했습니다'; display: block; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--sub); }
+@container main (max-width: 760px) {
+  .settings { --toc: 94px; grid-template-columns: minmax(0, 1fr); }
+  /* 붙는 자리는 스크롤 칸의 안쪽 여백 아래부터 센다. 그 틈으로 아래 글이 비치지 않게 여백만큼 올린다 */
+  .settings-toc { top: -20px; gap: 8px; margin: -20px -26px 14px; padding: 10px 26px 8px; overflow: visible; border-bottom: 1px solid var(--line); background: var(--page); }
+  .settings-toc nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .settings-toc nav b, .settings-toc nav button { flex: none; white-space: nowrap; }
+  .settings-toc nav b { padding: 0 4px 0 0; }
+  .settings-toc nav button ~ b { margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--line-strong); }
+}
+/* 단축키. 키를 기다리는 줄은 단추가 많아 아랫줄로 넘긴다 */
+.shortcuts > p { margin: 0; }
+.shortcuts .key-rows { margin-bottom: 10px; }
+.key-rows .row { flex-wrap: wrap; }
+.key-rows .row .grow { flex: 1 1 150px; }
+@container main (min-width: 900px) {
+  .key-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  .key-rows > :nth-child(2) { border-top: 0; }
+}
+.keycell { flex: 0 1 auto; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.keycell-more { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.keybtn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 28px; padding: 2px 6px; border: 1px solid transparent; border-radius: 8px; color: var(--sub); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.keybtn:hover { border-color: var(--line-strong); background: var(--color-overlay-hover); }
+.keybtn:focus-visible { outline: 2px solid var(--color-info); outline-offset: 1px; }
+.keybtn.on { border: 1px dashed var(--color-warning); color: var(--color-warning); }
 /* 프로젝트 줄 아래의 사본 방식. 경로가 길어도 칸을 넘지 않는다 */
 .copies { margin-bottom: 10px; padding: 2px 12px 8px; border-radius: 9px; background: var(--page); overflow-wrap: anywhere; }
 .copies p { margin: 4px 0; }
 .copies .fold { padding: 4px 0; }
 .copies .rows { max-height: min(420px, 60dvh); overflow-y: auto; }
 .copies .pick { padding: 5px 0; }
+/* 담당과 기억. 문장이 먼저 보이고, 근거와 고치는 단추는 그 아래에 옅게 둔다 */
+.profiles { overflow-wrap: anywhere; }
+.profiles p { margin: 4px 0; }
+.profiles .row { align-items: flex-start; }
+.profiles .project { margin-top: 12px; color: var(--sub); font-size: 12px; font-weight: 600; }
+.profiles .fold b { color: var(--color-text-primary); font-size: 14px; font-weight: 600; }
+.profiles .acts { margin: 8px 0; }
+.profiles .inside, .profiles .unread { padding-bottom: 10px; }
+.profiles .inside > .acts { margin-top: 0; }
+.profiles .memories { margin-top: 12px; }
+.profiles .marks > li { padding: 5px 0; }
+.profiles .tools { display: flex; align-items: flex-start; gap: 4px 10px; }
+.profiles .tools > div { flex: 1; min-width: 0; padding-top: 4px; }
+.profiles .tools .fold { font-size: 12px; white-space: nowrap; }
+.profiles .tools .end { flex: none; margin-left: auto; }
+.profiles .tools .end button { color: var(--sub); font-size: 12px; font-weight: 400; }
+.profiles .tools .end button:is(:hover, :focus-visible) { color: var(--color-text-primary); }
+.profiles .gone-list { margin-top: 12px; }
+/* 백업. 실패한 까닭과 경로는 길 수 있어 칸 안에서 줄을 바꾼다 */
+.backups { overflow-wrap: anywhere; }
+.backups p { margin: 4px 0; }
+.backups .box.bad { margin: 10px 0 4px; }
+.backups .reason { white-space: pre-wrap; max-height: 160px; overflow-y: auto; }
+.backups .backing { display: inline-flex; align-items: center; gap: 7px; color: var(--color-text-info); font-size: 13px; }
+.backups .pick-folder { display: flex; align-items: end; gap: 8px; }
+.backups .pick-folder .grow { flex: 1; min-width: 0; }
+.backups .folds { display: grid; gap: 8px; margin-top: 10px; }
+.backups .folds .rows { max-height: 300px; overflow-y: auto; }
+.restore-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0; padding-left: 20px; list-style: decimal; font-size: 13px; }
+.restore-steps .code, .restore-steps .acts { margin-top: 6px; }
 /* 클로드 코드 웹 연결. 사본 방식과 같은 상자를 쓴다 */
 .cloud .form { margin: 12px 0; }
 .cloud .tone-ok, .cloud .tone-ask, .cloud .marks { font-size: 13px; }
@@ -93,6 +234,7 @@
 .cloud-files { max-height: 180px; margin: 0; padding-left: 16px; overflow-y: auto; font-size: 12px; }
 .first { max-width: 680px; margin: 6vh auto 0; }
 .first h1 { margin: 2px 0 4px; font-size: 22px; font-weight: 600; }
+.first h1:focus { outline: none; }
 .first > p { margin: 0 0 18px; color: var(--sub); }
 .first .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .removed { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -103,8 +245,12 @@
 .palette .hits { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
 .palette .hit { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
 .palette .hit small { color: var(--sub); }
-.palette .hit .end { margin-left: auto; }
+.palette .hit .name { flex: 1 1 auto; min-width: 0; }
+.palette .hit > .keycell { align-self: stretch; padding-left: 16px; }
+/* 키가 없는 줄은 가리켰을 때만 '키 없음' 을 보인다 */
+.palette .hit:not([aria-selected='true']) .keybtn.none { opacity: 0; }
 .palette .hit[aria-selected='true'] { background: var(--blue-soft); }
 .palette .foot { padding: 9px 16px; border-top: 1px solid var(--line); color: var(--sub); font-size: 12.5px; }
 .palette .q { padding: 12px 14px; border-bottom: 1px solid var(--line); }
-@media (max-width: 1250px) { .reader { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }
+@media (max-width: 1250px) { .reader { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } .toc-bar { display: block; flex: none; position: relative; border-bottom: 1px solid var(--line); } }
+@media (pointer: coarse) { .toc-bar .fold, .toc-bar .line { min-height: 44px; } }

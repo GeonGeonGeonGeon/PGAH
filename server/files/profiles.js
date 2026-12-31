@@ -56,19 +56,32 @@ export function removeItem(text, kind, wanted) {
 
 // ── 담당끼리 옮기기 ── 번호는 종류·글·근거에서 나온다. 어느 담당의 파일에 있든 같은 기억이면 같고, 내용이 바뀌면 달라진다.
 // 두 줄로 이어 쓴 것도 글자 그대로 옮기려고 파일의 줄(raw)을 함께 든다
+export const idOf = ({ kind, text, where }) => createHash('sha256').update(JSON.stringify([kind, text, where])).digest('hex').slice(0, 8);
 export function itemsOf(text) {
   const lines = text.split(/\r?\n/);
   const parsed = parseProfile(text);
   return Object.keys(SECTION).flatMap((kind) => parsed[kind].map((item) => ({
-    ...item, kind, id: createHash('sha256').update(JSON.stringify([kind, item.text, item.where])).digest('hex').slice(0, 8), raw: lines.slice(item.from, item.to + 1),
+    ...item, kind, id: idOf({ ...item, kind }), raw: lines.slice(item.from, item.to + 1),
   })));
 }
 // 이미 있는 기억은 겹쳐 적지 않는다
 export const putItems = (text, items) => items.reduce((out, item) => (itemsOf(out).some(({ id }) => id === item.id) ? out : insert(out, item.kind, item.raw)), text);
+// 줄바꿈까지 줄에 붙여 나눈다. 두 가지 줄바꿈이 섞인 파일도 남는 줄은 글자 하나 바뀌지 않는다
+const wholeLines = (text) => text.split(/(?<=\n)/);
 export function takeItems(text, ids) {
-  const lines = text.split(/\r?\n/);
+  const lines = wholeLines(text);
   for (const { from, to } of itemsOf(text).filter(({ id }) => ids.includes(id)).sort((a, b) => b.from - a.from)) lines.splice(from, to - from + 1);
-  return lines.join(newLine(text));
+  return lines.join('');
+}
+// 기억 하나의 글만 바꾼다. 자리와 글머리표와 근거 줄은 그대로다. 같은 기억이 두 번 적혀 있으면 앞의 것만 남긴다
+export function replaceItem(text, id, next) {
+  const lines = wholeLines(text);
+  const [first, ...again] = itemsOf(text).filter((item) => item.id === id).sort((a, b) => a.from - b.from);
+  for (const { from, to } of again.reverse()) lines.splice(from, to - from + 1);
+  const [head, ...rest] = lines.slice(first.from, first.to + 1);
+  const [, mark, end = ''] = /^([-*]\s+)[^\r\n]*(\r?\n)?$/.exec(head);
+  lines.splice(first.from, first.to - first.from + 1, `${mark}${next}${end}`, ...rest.filter((line) => /^\s+\(.+\)\s*$/.test(line)));
+  return lines.join('');
 }
 
 const NOTE = '> 손으로 고쳐도 됩니다. `- ` 로 시작하는 줄 하나가 기억 하나이고, 아래의 (파일: 이름) 이 근거입니다. 줄 번호는 쓰지 않습니다.';

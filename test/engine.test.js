@@ -264,10 +264,10 @@ test('오래 걸리는 명령은 일하는 중이면 표시하지 않고, 출력
   const now = () => w.h.hub.now();
   const began = now();
   const finish = w.begin('npm test');
-  w.h.advance(9 * MIN);
+  w.h.advance(MIN);
   assert.equal(asked.length, 0, '필요할 때만 잰다');
   work = () => ({ activeAt: now(), outputAt: now() });
-  for (let i = 0; i < 40; i += 1) { w.h.advance(MIN); assert.equal(w.run().stall, null, `${i + 10}분째 일하는 중`); }
+  for (let i = 0; i < 48; i += 1) { w.h.advance(MIN); assert.equal(w.run().stall, null, `${i + 2}분째 일하는 중`); }
   assert.deepEqual(asked[0], [w.run().id, began]);
   const stopped = now();
   work = { activeAt: stopped, outputAt: stopped };
@@ -290,7 +290,7 @@ test('오래 걸리는 명령은 일하는 중이면 표시하지 않고, 출력
   assert.match(w.run().stall.text, /출력도 CPU 사용도 없음/);
 });
 
-test('처음부터 멈춘 명령은 15분에, 출력 없이 CPU 만 쓰는 명령은 60분에, 기다리는 명령이 없으면 15분에 표시한다', () => {
+test('10분째 일하다가 멈춘 명령은 15분에, 출력 없이 CPU 만 쓰는 명령은 60분에, 기다리는 명령이 없으면 15분에 표시한다', () => {
   const hung = solo();
   const at = hung.h.hub.now();
   hung.h.runner.activity = () => ({ activeAt: at + 10 * MIN, outputAt: at });
@@ -352,6 +352,8 @@ test('실제 프로세스: CPU 를 쓰는 명령과 멈춘 명령을 가리고, 
   assert.ok(find(lists[0], 'busy').some((item) => item.pid === busy) && !find(lists[0], 'busy').some((item) => item.pid === server));
   assert.ok(find(lists[0], 'hung').some((item) => item.pid === hung));
   const activeAt = (name) => lists.reduce((work, list, i) => trackWork(work, find(list, name), { now: i * MIN, since }), undefined).activeAt;
+  // 허브는 1분마다 재지만 여기서는 바로 이어 재므로, PC 가 바쁘면 그 사이에 CPU 를 거의 못 받는다. 받을 때까지 뒤의 것만 다시 잰다
+  for (const until = Date.now() + 20_000; activeAt('busy') !== MIN && Date.now() < until;) lists[1] = await readProcesses();
   assert.deepEqual([activeAt('busy'), activeAt('hung')], [MIN, 0]);
 });
 
@@ -514,7 +516,7 @@ test('L2 는 담당 한 명에게만 맡기고, 승인된 계획 글이 담당�
   h.agent('가'); h.agent('나');
   const { root } = h.issue();
   h.card(root, 'L2');
-  h.refused(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', assignments: [job('가', ['a']), job('나', ['b'])] }, /담당 한 명에게/);
+  h.refused(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '계획', assignments: [job('가', ['a']), job('나', ['b'])] }, /담당 한 명이/);
   h.ok(root, 'propose_plan', { level: 'L2', reason: '나눔', text: '작업자 둘로 나눈다', risk, assignments: [job('가', ['a', 'b'])] });
   h.end(root);
   decide(h.hub, h.store.one("SELECT id FROM approvals WHERE status = 'pending'").id, { approve: true });

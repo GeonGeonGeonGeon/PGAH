@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { openTray, script } from '../scripts/tray.js';
 
-test('트레이 스크립트는 PowerShell 5.1 이 한글까지 바르게 읽는다', () => {
+test('트레이 스크립트는 PowerShell 5.1 이 한글까지 바르게 읽는다', { skip: process.platform !== 'win32' && '윈도우 전용: 트레이와 PowerShell 5.1 은 윈도우에만 있다' }, () => {
   assert.equal(fs.readFileSync(script).subarray(0, 3).toString('hex'), 'efbbbf', 'BOM 이 없으면 한글이 깨진다');
   const command = `$errors = $null; $tree = [Management.Automation.Language.Parser]::ParseFile($env:TRAY_SCRIPT, [ref]$null, [ref]$errors)
     $errors | ForEach-Object { $_.Message }

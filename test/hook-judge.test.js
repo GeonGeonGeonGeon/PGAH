@@ -8,16 +8,18 @@ import os from 'node:os';
 import path from 'node:path';
 
 const HOOK = path.join(import.meta.dirname, '..', 'server', 'runner', 'hook.js');
-const root = 'C:\\일 폴더\\proj'; // 없는 폴더. 임시 폴더에 두면 옆을 지우는 것이 '임시 폴더 안' 으로 보인다
+const WIN = process.platform === 'win32';
+const root = WIN ? 'C:\\일 폴더\\proj' : '/srv/일 폴더/proj'; // 없는 폴더. 임시 폴더에 두면 옆을 지우는 것이 '임시 폴더 안' 으로 보인다
 
 const BLOCKED = ['git commit -m x', 'git push', 'git add -A', 'git tag v1', 'cmd /c git push', 'git -C . push origin main', 'powershell -Command "git commit -m x"', '"C:/Program Files/Git/bin/git.exe" push', 'echo a > src/a.js'];
 const UNCLEAR = ['rm -rf ~/x', 'powershell -enc AAAA']; // 사용자도 판단할 수 없어 묻지 않고 고쳐 쓰라고 돌려보낸다
+const MASS_KILL = ['taskkill /F /IM node.exe', 'pkill node', 'powershell -Command "Get-Process node | Stop-Process"']; // 허브까지 꺼진다. 묻지 않고, 하나만 찾아 끄라고 돌려보낸다
 const ASKED = [
-  'rm -rf ../dist', 'cd .. && rm -rf dist', 'rm -rf .git', 'Remove-Item C:\\x -Recurse',
+  'git clean -fdx', 'gh label create status', 'rm -rf ../dist', 'cd .. && rm -rf dist', 'rm -rf .git', `Remove-Item ${WIN ? 'C:\\x' : '/x'} -Recurse`,
   'format d:', 'diskpart', 'reg add HKCU\\X', 'setx A 1', 'winget install x', 'npm install -g x',
   'npm publish', 'npm run deploy', 'gh pr create', 'curl -d a=1 https://example.com', 'scp a.txt host:/b',
 ];
-const FREE = ['rm -rf dist', 'git reset --hard', 'git stash', 'git status', 'taskkill /F /IM x.exe', 'curl -d a=1 http://localhost:3000', 'npm install'];
+const FREE = ['rm -rf dist', 'git reset --hard', 'git stash', 'git status', 'taskkill /F /IM x.exe', 'taskkill /F /PID 3', 'git clean -fd', 'git clean -ndx', 'dotnet publish -c Release', 'curl -d a=1 http://localhost:3000', 'npm install'];
 
 test('막는 것은 막고, 되돌릴 수 없는 것은 답을 받고서야 넘기고, 나머지는 묻지 않는다', async (t) => {
   const run = fs.mkdtempSync(path.join(os.tmpdir(), '허브 훅 판단 '));
@@ -44,6 +46,7 @@ test('막는 것은 막고, 되돌릴 수 없는 것은 답을 받고서야 넘�
 
   (await all(BLOCKED)).forEach((said, index) => assert.match(said ?? '', /사용자가 직접|셸로 쓰지 말고/, `막아야 함: ${BLOCKED[index]}`));
   (await all(UNCLEAR)).forEach((said, index) => assert.match(said ?? '', /다시 하세요/, `돌려보내야 함: ${UNCLEAR[index]}`));
+  (await all(MASS_KILL)).forEach((said, index) => assert.match(said ?? '', /^node 를 이름으로 한꺼번에 끄기\. .*묻지 말고.*포트.*번호/, `돌려보내야 함: ${MASS_KILL[index]}`));
   (await all(FREE)).forEach((said, index) => assert.equal(said, null, `그냥 두어야 함: ${FREE[index]}`));
   assert.deepEqual(asked, [], '막은 것과 그냥 둔 것은 묻지 않는다');
 
@@ -63,7 +66,6 @@ test('막는 것은 막고, 되돌릴 수 없는 것은 답을 받고서야 넘�
 
 // 프로젝트와 허브의 기록을 모두 임시 폴더 안에 두고 본다. 가장 새기 쉬운 자리다
 test('편집 도구는 임시 폴더의 파일을 고칠 수 있고, 링크로 불러도 그 밖은 풀리지 않는다', async (t) => {
-  const WIN = process.platform === 'win32';
   const base = fs.mkdtempSync(path.join(os.tmpdir(), '허브 임시 고치기 '));
   const temp = path.join(base, 'Temp'); // 훅에게는 이곳을 임시 폴더로 알린다
   const outside = WIN ? path.join(base, '바깥') : fs.mkdtempSync(path.join(os.homedir(), '.pgah-out-')); // 리눅스는 /tmp 전체가 언제나 임시 폴더다
@@ -109,9 +111,10 @@ test('편집 도구는 임시 폴더의 파일을 고칠 수 있고, 링크로 �
     path.join(outside, 'x.js'), temp, at('out', 'x.js'), at('out', 'new', 'x.js'), at('dangling', 'x.js'), at('dangling'),
     at('to-proj', 'src', 'a.js'), at('to-proj', '.git', 'config'), at('to-data', 'hub.db'), at('data', 'hub.db'), at('data', 'copies', 'x.js'), path.join(run, 'guard.json'),
     at('other', '.git', 'config'), '.git/config', '../data/hub.db',
-    ...(WIN ? [`${temp}\\data.\\hub.db`, `${temp}\\other\\.git \\config`, at('usage47', 'check.mjs:x'), at('DATA', 'hub.db')] : []),
   ];
-  (await all(blocked)).forEach((said, index) => assert.match(said ?? '', /고칠 수 없는 위치/, `막아야 함: ${blocked[index]}`));
+  const blocks = async (files) => (await all(files)).forEach((said, index) => assert.match(said ?? '', /고칠 수 없는 위치/, `막아야 함: ${files[index]}`));
+  await blocks(blocked);
+  await t.test('윈도우가 다르게 읽는 이름', { skip: !WIN && '이름 끝의 점과 빈칸, : 뒤, 대소문자를 다르게 읽는 것은 윈도우뿐이다' }, () => blocks([`${temp}\\data.\\hub.db`, `${temp}\\other\\.git \\config`, at('usage47', 'check.mjs:x'), at('DATA', 'hub.db')]));
   assert.match(await edit('docs/a.md'), /배정받은 경로 밖/);
   assert.match(await edit(at('folder')), /폴더를 지울 수 없습니다/);
   assert.match(await patch(at('made.txt'), path.join(outside, 'x.js')), /고칠 수 없는 위치/, '하나라도 바깥이면 통째로 막는다');

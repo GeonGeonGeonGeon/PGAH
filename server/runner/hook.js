@@ -339,6 +339,7 @@ async function checkSyntax(files) {
 const REWRITE = {
   place: '무엇을 지우는지 알 수 없어 실행하지 않았습니다. 사용자에게 묻지 말고, 변수·~·앞 명령이 넘긴 목록 대신 지울 것의 정확한 경로를 적어 다시 하세요. 모르면 먼저 목록을 보고 경로를 확인하세요',
   hidden: '무엇을 돌리는지 볼 수 없어 실행하지 않았습니다. 사용자에게 묻지 말고, 부호화하거나 다른 명령의 출력을 셸에 넘기는 대신 돌릴 명령을 그대로 풀어 적어 다시 하세요',
+  node: `허브와 다른 AI 도 node 로 돌아 함께 꺼지므로 실행하지 않았습니다. 사용자에게 묻지 말고, 네가 켠 것 하나만 포트나 명령줄로 찾아 번호로 끄세요(${process.platform === 'win32' ? '예: netstat -ano 에서 그 포트를 찾아 taskkill /F /PID 번호' : '예: ss -ltnp 에서 그 포트를 찾아 kill 번호'})`,
 };
 
 // 고친 것 없이 거듭 실패한 명령인지 허브에 묻는다(core/repeats.js). 명령마다 묻는 것이라 한 번만 묻고, 답을 듣지 못하면 막지 않고 돌게 둔다
@@ -407,6 +408,8 @@ async function main(raw) {
     return;
   }
   if (event !== 'PreToolUse') return;
+  // 허브가 모르는 도구로 보일 때만 이 인자를 붙여 부른다(adapters/claude.js). 인자 없이 부르는 옛 허브의 세션과 Codex 는 전처럼 지나가고 tools.js 도 불러오지 않는다
+  if (process.argv[2] === 'unknown-tool') { if ((await import('../shared/tools.js')).isUnknown(input.tool_name)) deny(`허브가 모르는 도구라 실행하지 않았습니다: ${input.tool_name}. 새로 생긴 도구는 파일이나 명령을 어떻게 다루는지 허브가 검사할 수 없습니다. 다시 부르지 말고, 읽기는 Read, 고치기는 ${guard.editTool}, 찾기는 Grep·Glob, 명령은 Bash 로 하세요. 이 도구가 꼭 필요하면 도구 이름과 까닭을 보고에 적으세요`); return; }
   if (EDIT.test(input.tool_name)) { const reason = await checkEdit(guard, editedFiles(input), wholeFiles(input)); if (reason) deny(reason); return; }
   const command = input.tool_input?.command;
   if (typeof command !== 'string') {

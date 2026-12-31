@@ -88,11 +88,13 @@ test('첨부를 받다가 끊어도 서버가 파일을 쥐고 있지 않는다'
 
 test('Codex 가 답하지 않고 끝나면 바로 알린다', { timeout: 15_000 }, async (t) => {
   const base = folder(t);
-  const bin = path.join(base, 'npm', 'node_modules', '@openai', 'codex', 'bin');
+  // npm 이 전역으로 까는 자리. 윈도우는 APPDATA 아래, 리눅스는 PATH 에 든 bin 옆의 lib 다
+  const [key, value, home] = process.platform === 'win32' ? ['APPDATA', base, 'npm'] : ['PATH', path.join(base, 'bin'), 'lib'];
+  const bin = path.join(base, home, 'node_modules', '@openai', 'codex', 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'codex.js'), 'process.exit(3);');
-  const before = process.env.APPDATA;
-  process.env.APPDATA = base;
-  t.after(() => { process.env.APPDATA = before; });
+  const before = process.env[key];
+  process.env[key] = value;
+  t.after(() => { process.env[key] = before; });
   await assert.rejects(readLimits(), /답하지 않고 끝남\(종료 코드 3\)/);
 });

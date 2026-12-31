@@ -1,12 +1,12 @@
 // 두 CLI 의 실제 출력 형식(0단계에서 받은 줄을 줄인 것)과 한도·오류 가려내기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import claude from '../server/runner/adapters/claude.js';
 import codex, { innerCommand, toml } from '../server/runner/adapters/codex.js';
+import { inNpm } from '../server/runner/installed.js';
 import { parseReset } from '../server/runner/reset-time.js';
 
+const WINDOWS = process.platform === 'win32';
 const line = (value) => JSON.stringify(value);
 const NOW = Date.parse('2026-12-27T05:00:00Z'); // 서울 14:00
 
@@ -66,21 +66,22 @@ test('Claude 가 바깥 환경 때문에 멈춘 것과 고쳐야 하는 오류�
   assert.equal(end({ text: "You're out of usage credits. Switch to another model" }).limit.scope, 'model');
 });
 
-test('CLI 가 까닭을 남기지 않고 끝났으면 사라진 것으로 본다', async () => {
+test('CLI 가 까닭을 남기지 않고 끝났으면 사라진 것으로 본다', async (t) => {
   for (const adapter of [claude, codex]) {
     const end = async (code, stderr = '') => (await adapter.outcome({ lines: [], code, stderr, now: NOW })).error.kind ?? null;
     assert.equal(await end(1), 'lost');
-    assert.equal(await end(0x40010004, '끄는 중'), 'lost', 'PC 를 끌 때');
+    await t.test(`${adapter.id}: PC 를 끌 때`, { skip: !WINDOWS && '윈도우의 종료 코드다. 리눅스의 것은 linux.test.js 가 본다' }, async () => assert.equal(await end(0x40010004, '끄는 중'), 'lost', 'PC 를 끌 때'));
     assert.equal(await end(1, "error: unknown option '--x'"), null, '까닭을 적었으면 고쳐야 하는 오류다');
   }
   assert.equal((await codex.outcome({ lines: [], code: 1, stderr: 'Reading prompt from stdin...\n', now: NOW })).error.kind, 'lost');
 });
 
 test('Codex 출력 읽기', () => {
-  assert.equal(innerCommand(`"C:\\\\WINDOWS\\\\powershell.exe" -Command 'git --version'`), 'git --version');
-  assert.equal(innerCommand(`"C:\\\\WINDOWS\\\\powershell.exe" -Command "Get-Content -LiteralPath 'a b.js'; echo \\"x\\""`), `Get-Content -LiteralPath 'a b.js'; echo "x"`);
-  assert.equal(innerCommand(`"C:\\\\p.exe" -Command 'a '"'"'b'"'"' c'`), "a 'b' c");
-  const item = { id: 'i1', type: 'command_execution', command: `"C:\\\\p.exe" -Command 'npm test'`, aggregated_output: 'no', exit_code: 1, status: 'failed' };
+  // 윈도우의 기록. 어디서 돌려도 같게 본다(false = 리눅스의 기록이 아님)
+  assert.equal(innerCommand(`"C:\\\\WINDOWS\\\\powershell.exe" -Command 'git --version'`, false), 'git --version');
+  assert.equal(innerCommand(`"C:\\\\WINDOWS\\\\powershell.exe" -Command "Get-Content -LiteralPath 'a b.js'; echo \\"x\\""`, false), `Get-Content -LiteralPath 'a b.js'; echo "x"`);
+  assert.equal(innerCommand(`"C:\\\\p.exe" -Command 'a '"'"'b'"'"' c'`, false), "a 'b' c");
+  const item = { id: 'i1', type: 'command_execution', command: WINDOWS ? `"C:\\\\p.exe" -Command 'npm test'` : "/bin/bash -lc 'npm test'", aggregated_output: 'no', exit_code: 1, status: 'failed' };
   const [tool, result] = codex.events(line({ type: 'item.completed', item }));
   assert.deepEqual([tool.command, result.exitCode, result.isError], ['npm test', 1, true]);
   assert.equal(codex.events(line({ type: 'item.started', item })).length, 1);
@@ -134,11 +135,12 @@ test('충전 시각 글 읽기', () => {
   assert.equal(at('usage limit reached'), null);
 });
 
-test('보조 호출과 Codex 실행에 개인 전역 설정이 섞이지 않게 한다', async () => {
+test('보조 호출과 Codex 실행에 개인 전역 설정이 섞이지 않게 한다', async (t) => {
   const ctx = { model: 'm', effort: null, system: '글', prompt: '물음', cwd: process.cwd(), node: process.execPath, file: (name) => name };
   const line = claude.once(ctx).args.join(' ');
   for (const part of ['--setting-sources project,local', '--strict-mcp-config', '--no-session-persistence', '--tools  ']) assert.ok(line.includes(part), part);
-  if (!fs.existsSync(path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@openai', 'codex'))) return;
-  const args = codex.once(ctx).args.join(' ');
-  for (const part of ['--ignore-user-config', 'features.apps=false', 'features.plugins=false', 'project_root_markers=[]', '--ephemeral', '-s read-only']) assert.ok(args.includes(part), part);
+  await t.test('Codex', { skip: !inNpm('@openai/codex/bin/codex.js') && 'Codex 가 npm 으로 깔려 있지 않다' }, () => {
+    const args = codex.once(ctx).args.join(' ');
+    for (const part of ['--ignore-user-config', 'features.apps=false', 'features.plugins=false', 'project_root_markers=[]', '--ephemeral', '-s read-only']) assert.ok(args.includes(part), part);
+  });
 });

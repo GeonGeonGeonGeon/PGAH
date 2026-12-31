@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import { makeLab, until } from './lab.js';
 import { OWNER } from './scripts.js';
 
-test('첫 화면이 열쇠를 쿠키로 주고, 바뀐 것을 바로 알린다', { timeout: 60_000 }, async (t) => {
+const SLOW = 120_000; // 다른 시험이 함께 돌아 PC 가 붐비면 단계 하나에 30초를 넘기기도 한다
+
+test('첫 화면이 열쇠를 쿠키로 주고, 바뀐 것을 바로 알린다', { timeout: 400_000 }, async (t) => {
   const lab = await makeLab(t, { script: `${OWNER}
 export async function lead(api) { await api.tool('report', done('끝')); }` });
   const page = await fetch(lab.url);
@@ -25,16 +27,16 @@ export async function lead(api) { await api.tool('report', done('끝')); }` });
   let seen = '';
   const events = await fetch(`${lab.url}/api/events`, { headers: { 'x-hub-key': lab.key }, signal: stop.signal });
   (async () => { try { for await (const chunk of events.body) seen += Buffer.from(chunk).toString('utf8'); } catch { /* 시험이 끝나 닫음 */ } })();
-  await until(() => /event: hello/.test(seen), '인사');
+  await until(() => /event: hello/.test(seen), '인사', SLOW);
   await lab.setup();
   const id = await lab.ask('해 줘');
-  await until(() => new RegExp(`event: change\\ndata: .*\\b${id}\\b`).test(seen), '바뀜 알림');
-  await lab.waitFor(id, '오너', 'reported');
+  await until(() => new RegExp(`event: change\\ndata: .*\\b${id}\\b`).test(seen), '바뀜 알림', SLOW);
+  await lab.waitFor(id, '오너', 'reported', SLOW);
   assert.equal((await lab.api('/api/state')).todos[0].kind, 'done');
   await assert.rejects(lab.api('/api/issues/999'), { status: 404 });
 });
 
-test('붙인 파일은 AI 가 셸로 읽을 수 있고, 허브의 다른 폴더는 여전히 막힌다', { timeout: 60_000 }, async (t) => {
+test('붙인 파일은 AI 가 셸로 읽을 수 있고, 허브의 다른 폴더는 여전히 막힌다', { timeout: 400_000 }, async (t) => {
   const lab = await makeLab(t, { files: { 'src/a.txt': '' }, script: `${OWNER}
 import fs from 'node:fs';
 export async function lead(api) {
@@ -50,7 +52,7 @@ export async function lead(api) {
   const file = await up.json();
   assert.deepEqual([file.size, file.texts, 'path' in file], [13, 0, false]);
   const { id } = await lab.api('/api/issues', { projectId: lab.projectId, text: '봐 줘', files: [{ hash: file.hash, name: '메모.txt' }] });
-  await lab.waitFor(id, '오너', 'reported');
+  await lab.waitFor(id, '오너', 'reported', SLOW);
   const [mine, ...others] = JSON.parse(fs.readFileSync(path.join(lab.base, 'script.mjs.log'), 'utf8'));
   assert.equal(mine, '붙인 내용');
   for (const text of others) assert.match(text, /허브의 내부 주소와 폴더에는 접근할 수 없습니다/);

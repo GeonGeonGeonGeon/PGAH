@@ -9,7 +9,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { useActions } from './actions.js';
 import { call } from './api.js';
 import { CloudNote, NO_FILES, cloudPlaceholder, isReady, notReady } from './CloudTask.jsx';
-import { attach, bodyOf, endSend, isEmpty, patchDraft, readDraft, sendIdOf, useDraft, useUploading } from './drafts.js';
+import { attach, bodyOf, cancelUpload, dropApart, dropNotes, endSend, isEmpty, isSettled, keepApart, moveBack, patchDraft, readDraft, sendIdOf, useApart, useDraft, useUploading, whyStay } from './drafts.js';
 import { fileName, size } from './format.js';
 import { Icon } from './icons.jsx';
 import { IssueModels } from './ModelPicker.jsx';
@@ -17,10 +17,10 @@ import { isTouch, useNarrow } from './narrow.js';
 import { askPermission } from './Notifier.jsx';
 import { Keyed } from './parts.jsx';
 import { openAdd } from './Projects.jsx';
-import { go, issuePath } from './route.js';
+import { currentRoute, go, issuePath } from './route.js';
 import { act, useHub } from './store.js';
 import { useStored, writeStored } from './stored.js';
-import { problem } from './toasts.js';
+import { problem, toast } from './toasts.js';
 
 export const NEW = 'new';
 const ADD = 'add';
@@ -52,16 +52,53 @@ function Chips({ of, draft, waiting }) {
   return (
     <div className="chips">
       {draft.files.map((file) => <Token key={file.hash} size="sm" label={`${file.name} · ${file.note ?? size(file.size)}`} onRemove={() => patchDraft(of, ({ files }) => ({ files: files.filter((item) => item.hash !== file.hash) }))} />)}
-      {waiting.map((file) => <Token key={file.id} size="sm" color="gray" icon={<Spinner size="sm" />} label={`${file.name} · 올리는 중`} />)}
-      {notes.map(([path, list]) => <Token key={path} size="sm" color="blue" label={`의견 ${list.length}개 · ${fileName(path)}`} onRemove={() => patchDraft(of, ({ notes: old }) => ({ notes: old.filter((note) => note.path !== path) }))} />)}
+      {waiting.map((file) => <Token key={file.id} size="sm" color="gray" icon={<Spinner size="sm" />} label={`${file.name} · 올리는 중`} onRemove={() => cancelUpload(of, file.id)} />)}
+      {notes.map(([path, list]) => <Token key={path} size="sm" color="blue" label={`의견 ${list.length}개 · ${fileName(path)}`} onRemove={() => dropNotes(of, path)} />)}
     </div>
+  );
+}
+
+// 보던 문제에서 Ctrl+Enter 나 '새 문제로' 로 연 새 문제에, 새 문제로 보냈다는 것과 원래 문제를 알리고 잘못 보냈으면 옮기게 한다
+function Apart({ of }) {
+  const own = useApart(of);
+  const { state, issues } = useHub();
+  const [busy, setBusy] = useState(false);
+  const view = issues[of];
+  if (!own || !view?.issue || (!own.moved && isSettled(view))) return null;
+  const why = own.moved ? null : whyStay(view);
+  const title = state.issues.find((issue) => issue.id === own.from)?.title ?? own.title;
+  const move = async () => {
+    setBusy(true);
+    const done = await act(() => moveBack(of));
+    setBusy(false);
+    if (!done) return;
+    toast({ title: `원래 문제 #${own.from} 로 옮겼습니다`, text: done.left ? `새 문제 #${of} 는 멈췄지만 완료로 바꾸지 못했습니다. ${done.left}` : `새 문제 #${of} 는 멈추고 완료로 바꿨습니다.`, key: 'moved' });
+    // 기다리는 사이 다른 화면으로 갔으면 끌고 오지 않는다
+    if (currentRoute().id === of) go(issuePath(own.from));
+  };
+  const text = own.moved ? '여기서 다시 말하면 두 문제에서 함께 일하게 됩니다.'
+    : why ? `${why}. 원래 문제에 이어 할 말은 그쪽에서 써 주세요.`
+      : own.unsure ? `#${own.from} 가 받았는지 확인하지 못했습니다. 다시 옮겨도 한 번만 보냅니다. 여기서 이어 하려면 #${own.from} 에 같은 말이 없는지 먼저 확인해 주세요.`
+        : view.canStop ? '잘못 보냈으면 옮길 수 있습니다. 여기 일은 멈추고, 쓴 글과 붙인 파일이 원래 문제로 갑니다. 이미 고친 파일은 되돌리지 않습니다.'
+          : '여기 일은 멈춰 있고 쓴 글과 붙인 파일은 그대로 있습니다. 원래 문제로 옮기거나, 여기서 하려면 아래에 말을 보내세요.';
+  return (
+    <section className="box apart" role="status">
+      <b>{own.moved ? '원래 문제로 옮긴 요청입니다' : '새 문제로 보냈습니다'}</b>
+      <div className="from">원래 문제: #{own.from} {title}</div>
+      <p>{text}</p>
+      <div className="acts">
+        {!own.moved && !why && <Button size="sm" label={own.unsure ? '다시 옮기기' : '원래 문제로 옮기기'} isLoading={busy} isDisabled={busy} onClick={move} />}
+        <Button size="sm" variant="ghost" label="원래 문제 보기" onClick={() => go(issuePath(own.from))} />
+        <Button size="sm" variant="ghost" label={own.moved || why ? '닫기' : '새 문제가 맞음'} isDisabled={busy} onClick={() => dropApart(of)} />
+      </div>
+    </section>
   );
 }
 
 // project: 새 요청이 갈 프로젝트. onProject 가 있으면(새 요청) 고를 수 있다. models/onModels: 이미 있는 문제의 모델.
 // cloud: 이미 있는 문제를 클로드 코드 웹에서 하고 있으면 그 상태
 export function Composer({ of, project, onProject = null, placeholder, sendLabel = '보내기', models: saved = null, onModels = null, cloud = null, autoFocus = false }) {
-  const { state } = useHub();
+  const { state, issues } = useHub();
   const draft = useDraft(of);
   const waiting = useUploading(of);
   const [open, setOpen] = useState(false);
@@ -111,6 +148,7 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
     const made = await act(async () => {
       const value = await call(route, { ...body, sendId, ...(opens && { projectId: project.id, models: isNew && !starts ? now.models : null }), ...(starts && { cloud: true }) });
       endSend(of, sendId, body);
+      if (opens && !isNew) keepApart({ id: value.id, from: of, title: issues[of]?.issue?.title ?? '', body });
       return value;
     });
     setBusy(false);
@@ -131,7 +169,8 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
     take(of, event.clipboardData.files, isWeb);
   };
 
-  return (
+  return (<>
+    {!isNew && <Apart of={of} />}
     <Keyed id="input" wide>
       <div className="composer">
         <TextArea ref={input} label={isNew ? '새 요청' : isWeb ? '웹에서 하는 일에 말하기' : '오너에게 말하기'} isLabelHidden rows={isNew ? 2 : 1} controlClassName="field" placeholder={!isWeb ? placeholder : isNew ? '클로드 코드 웹에서 무엇을 할까요?' : cloudPlaceholder(cloud)}
@@ -155,5 +194,5 @@ export function Composer({ of, project, onProject = null, placeholder, sendLabel
         </div>
       </div>
     </Keyed>
-  );
+  </>);
 }

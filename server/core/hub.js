@@ -17,14 +17,14 @@ import { restartFor } from './restart.js';
 import { resumeClouds, sweepClouds } from './cloud.js';
 
 export class Hub extends EventEmitter {
-  #timer = null; #ticking = false; #again = false; #lastSweep = 0;
+  #timer = null; #ticking = false; #again = false; #lastSweep = 0; #modelAsks = 0;
 
   // cloud 는 클로드 코드 웹으로 보내는 함수들(runner/cloud.js)
   constructor({ store, blobs, attachments = null, profiles, runner, copying = null, cloud = null, config, models, prompts, base = null, now = Date.now }) {
     super();
     this.setMaxListeners(0);
     Object.assign(this, { store, blobs, attachments, profiles, runner, copying, cloud, config, prompts, base, now });
-    this.models = new Models(models);
+    this.models = new Models(models, store.setting('codexModels', []));
     this.code = null; // 도는 코드가 폴더의 것보다 옛것인지 아는 것(api/stale.js). 서버의 본문이 켜기 전에 넣는다
     this.startedAt = now(); // 이보다 먼저 시작한 실행이 사라졌으면 서버도 함께 꺼졌던 것이다
     runner.connect({ events: (...args) => onEvents(this, ...args), exit: (...args) => onExit(this, ...args) });
@@ -51,6 +51,15 @@ export class Hub extends EventEmitter {
   async refreshVersions() {
     const next = await this.runner.versions().catch(() => ({}));
     if (!this.closed && this.models.setRunning(next)) this.touch(null);
+  }
+
+  // Codex 의 모델 목록을 다시 묻는다. 묻지 못하거나 로그인되어 있지 않으면(ask 가 false) 파일의 목록을 쓴다
+  async refreshModels(ask = true) {
+    const turn = this.#modelAsks += 1;
+    const answer = ask ? await this.runner.models().catch(() => null) : null;
+    // 그 사이에 다시 물었으면 늦게 온 앞의 답은 버린다
+    if (this.closed || turn !== this.#modelAsks || !this.models.setCodex(answer)) return;
+    this.store.tx(() => { if (answer) this.store.setSetting('codexModels', this.models.remembered()); this.touch(null); });
   }
 
   // 한 바퀴: 끝난 배정의 파일 자리 놓기 → 한도 풀기 → 준비된 배정 시작 → 헛돌기 점검. 도는 중에 또 부르면 끝난 뒤 한 번 더 돈다

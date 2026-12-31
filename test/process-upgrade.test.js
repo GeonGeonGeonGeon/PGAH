@@ -27,6 +27,9 @@ async function oldHub() {
   return { home, Db, fake: path.join(home, 'test', 'fake-cli.js') };
 }
 
+// 긴 명령을 돌리다 멈추는 장면들. 명령마다 표시 뒤에 이 차례의 번호를 붙여, 어느 장면의 명령이 남았는지 가린다
+const LONG = ['멈춤', '풀림', '통째', '남은말', '멈추는중'];
+
 // 요청의 첫 낱말이 장면 이름이다. '신호' 파일이 생길 때까지 도는 장면은 버전이 바뀌는 동안에도 계속 돈다
 const script = (mark) => `
 import fs from 'node:fs';
@@ -42,7 +45,8 @@ const kindOf = (api) => {
   if (found) fs.writeFileSync(file, found);
   return found ?? fs.readFileSync(file, 'utf8');
 };
-const long = (api) => api.shell('node -e "setTimeout(()=>{},${mark})"');
+const LONG = ${JSON.stringify(LONG)};
+const long = (api, kind) => api.shell('node -e "setTimeout(()=>{},${mark}' + LONG.indexOf(kind) + ')"');
 
 export async function owner(api) {
   const kind = /^제목: (\\S+)/m.exec(api.prompt)[1];
@@ -73,7 +77,7 @@ export async function lead(api) {
   const first = /^\\[배정 #/m.test(api.prompt);
   for (const [, id] of api.prompt.matchAll(/^\\[보고 #(\\d+)/gm)) await api.tool('accept', { id: Number(id) });
   api.say('시작');
-  if (first && ['멈춤', '풀림', '통째', '남은말', '멈추는중'].includes(kind)) return void await long(api);
+  if (first && LONG.includes(kind)) return void await long(api, kind);
   if (first && kind === '한도') api.limit(Date.now() + 12000);
   if (first && kind === '모르는한도') api.limit(null);
   if (kind === '실패' &&!/다시 실행시켰다/.test(api.prompt)) api.crash('고장');
@@ -93,8 +97,11 @@ export async function worker(api) {
 test('앞 버전이 벌여 둔 일이 새 버전에서 그대로 이어지고, 멈춘 일은 말하기 전에 되살아나지 않는다', { timeout: 240_000, skip: !known && '옛 커밋이 없는 저장소' }, async (t) => {
   const mark = String(7_000_000 + Math.floor(Math.random() * 900_000));
   const old = await oldHub();
+  const end = (pids) => { for (const pid of pids) try { process.kill(pid); } catch { /* 그사이 끝남 */ } };
+  // 남은 명령은 시험 폴더를 쥐고 있다. 먼저 끝내지 않으면 makeLab 의 정리가 폴더를 지우지 못해 던지고, 그 뒤의 정리는 돌지 않는다
+  t.after(async () => end(await nodesWith(mark).catch(() => [])));
   const lab = await makeLab(t, { ...old, files: { 'src/a.txt': '원본' }, script: script(mark) });
-  t.after(async () => { for (const pid of await nodesWith(mark)) process.kill(pid); fs.rmSync(old.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
+  t.after(() => { fs.rmSync(old.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
   await lab.setup();
 
   // ── 앞 버전에서 ──
@@ -107,11 +114,14 @@ test('앞 버전이 벌여 둔 일이 새 버전에서 그대로 이어지고, �
   const decide = (kind) => lab.api(`/api/approvals/${card(kind).id}`, { approve: true });
   const busy = (kind) => until(async () => (await lab.find(id[kind], '화면'))?.line?.includes(mark), `${kind}: 긴 명령을 돌림`, WAIT);
   const halt = async (kind) => lab.api(`/api/assignments/${(await lab.find(id[kind], '화면')).id}/stop`, {});
+  const running = (kind) => lab.db("SELECT r.id FROM runs r JOIN assignments a ON a.id = r.assignment_id WHERE a.issue_id = ? AND a.name = '화면' AND r.status IN ('starting', 'running')", id[kind]).length;
+  // 장면들의 명령 가운데 살아 있는 것: [[장면, 번호들]]
+  const commandsOf = async (scenes) => (await Promise.all(scenes.map(async (kind) => [kind, await nodesWith(mark + LONG.indexOf(kind))]))).filter(([, pids]) => pids.length);
   await ask('끝남', '도는중', '하위', '멈춤', '풀림', '통째', '남은말', '위험', '나누기', '실패', '멈추는중', '계획', '새담당', '질문');
   await until(() => card('하위'), '하위: 계획', WAIT); await decide('하위');
   await lab.waitFor(id['도는중'], '화면', 'running', WAIT);
   await ask('겹침');
-  for (const kind of ['멈춤', '풀림', '통째', '남은말', '멈추는중']) await busy(kind);
+  for (const kind of LONG) await busy(kind);
   await halt('멈춤'); await halt('풀림');
   await until(() => ['멈춤', '풀림'].every((kind) => status(kind) === 'reported'), '멈춘 소식을 받음', WAIT);
   await say('풀림', '고맙습니다'); // 멈춘 뒤에 말했고 오너가 받았다. 넘어온 뒤에는 이 말로 풀린 일이다
@@ -128,12 +138,23 @@ test('앞 버전이 벌여 둔 일이 새 버전에서 그대로 이어지고, �
   await lab.waitFor(id['겹침'], '화면', 'queued', WAIT);
   await lab.waitFor(id['실패'], '화면', 'failed', WAIT);
   await until(() => ['실패', '끝남'].every((kind) => status(kind) === 'reported'), '실패를 받음', WAIT);
+  const stopped = LONG.filter((kind) => kind !== '멈추는중');
+  await until(() => !stopped.some(running), '멈춘 실행을 앞 버전이 끝난 것으로 적음', WAIT);
   await sleep(1000);
   const kinds = Object.keys(id);
   const before = Object.fromEntries(kinds.map((kind) => [kind, all(kind)]));
   const words = lab.db('SELECT id, issue_id, sender, text FROM messages ORDER BY id');
   await halt('멈추는중'); // 꺼지는 중에 넘어간다
   await lab.down();
+
+  // 앞 버전은 멈출 때 taskkill 을 한 번만 불러, 그 순간 막 뜨던 명령을 놓치기도 한다. 이미 끝난 것으로 적힌 실행이라 새 버전이 맡지 않으므로 여기서 치운다.
+  // '멈추는중' 은 끝난 것으로 적기 전에 넘어가 새 버전이 책임지므로 치우지 않는다. 치운 뒤에 다시 보이는 것도 아래에서 잡힌다
+  assert.equal(running('멈추는중'), 1, '멈추는중: 끝난 것으로 적기 전에 넘어간다');
+  await until(async () => {
+    const left = await commandsOf(stopped);
+    for (const [kind, pids] of left) { t.diagnostic(`앞 버전이 남긴 명령을 치움: ${kind} ${pids}`); end(pids); }
+    return !left.length;
+  }, '앞 버전이 남긴 명령을 치움', WAIT);
 
   // ── 새 버전으로 ── 아무 말도 하지 않는 동안
   lab.use(NOW);
@@ -144,7 +165,7 @@ test('앞 버전이 벌여 둔 일이 새 버전에서 그대로 이어지고, �
   for (const kind of kinds.filter((name) => !['겹침', '멈추는중'].includes(name))) assert.equal(after[kind], before[kind], `${kind}: 넘어온 것만으로 달라짐`);
   assert.deepEqual(lab.db('SELECT id, issue_id, sender, text FROM messages ORDER BY id').slice(0, words.length), words, '앞의 대화가 그대로다');
   await until(() => all('멈추는중') === 'reported,cancelled', '멈추는중: 멈춘 소식이 오너에게 감', WAIT);
-  assert.deepEqual(await nodesWith(mark), [], '멈춘 명령이 남지 않는다');
+  assert.deepEqual(await commandsOf(LONG), [], '멈춘 명령이 남지 않는다');
   for (const kind of kinds) for (const route of ['', '/log', '/changes']) await lab.api(`/api/issues/${id[kind]}${route}`);
   await lab.api('/api/state');
 

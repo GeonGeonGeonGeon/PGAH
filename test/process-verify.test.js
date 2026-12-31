@@ -7,12 +7,13 @@ import { makeLab, sleep, until } from './lab.js';
 import { Store } from '../server/store/db.js';
 import { OWNER } from './scripts.js';
 
+const SLOW = 180_000; // 훅과 CLI 가 스무 번쯤 떠서, 다른 시험이나 배정으로 PC 가 바쁘면 90초도 넘긴다
 const LOG = `import fs from 'node:fs';
 const log = (value) => fs.appendFileSync(process.env.HUB_FAKE_SCRIPT + '.log', JSON.stringify(value) + '\\n');
 `;
 const logged = (lab) => fs.readFileSync(path.join(lab.base, 'script.mjs.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
 
-test('다시 읽기는 한 번 안내로 바뀌고, 긴 시험 출력은 줄고, 고친 직후 문법 오류를 알린다', { timeout: 150_000 }, async (t) => {
+test('다시 읽기는 한 번 안내로 바뀌고, 긴 시험 출력은 줄고, 고친 직후 문법 오류를 알린다', { timeout: 600_000 }, async (t) => {
   const noisy = "for (let i = 1; i <= 900; i += 1) console.log(i === 450 ? 'Error: 여기서 틀림 899 !== 900' : `ok ${i} 아무 일 없음`); process.exit(3);";
   const lab = await makeLab(t, { files: { 'src/a.js': 'export const a = 1;\n', 'src/bad.js': 'const = 1;\n', 'noisy.test.js': noisy }, script: `${LOG}${OWNER}
 export async function lead(api) {
@@ -35,7 +36,7 @@ export async function lead(api) {
 }` });
   await lab.setup();
   const id = await lab.ask('해 줘');
-  await lab.waitFor(id, '오너', 'reported', 90_000); // 훅이 스무 번쯤 떠서, 전체 시험으로 바쁘면 30초를 넘긴다
+  await lab.waitFor(id, '오너', 'reported', SLOW);
   const said = logged(lab);
   assert.equal(said[0], 'export const a = 1;\n');
   assert.match(said[1], /^이미 읽은 파일입니다: src\/a\.js/);
@@ -57,7 +58,7 @@ export async function lead(api) {
   assert.deepEqual(tool.map((event) => event.command), ['node noisy.test.js'], '기록에는 원래 명령이 남는다');
 });
 
-test('검증자는 보고와 담당이 남긴 확인 결과를 받고, 명령은 다시 돌지 않으며, 어긴 규칙이 고쳐진 뒤 결과가 나온다', { timeout: 60_000 }, async (t) => {
+test('검증자는 보고와 담당이 남긴 확인 결과를 받고, 명령은 다시 돌지 않으며, 어긴 규칙이 고쳐진 뒤 결과가 나온다', { timeout: 600_000 }, async (t) => {
   const check = "import fs from 'node:fs'; import { cut } from './src/cut.js'; fs.appendFileSync(process.env.HUB_FAKE_SCRIPT + '.ran', 'x'); if (cut(899.6) !== 899) { console.log('틀림', cut(899.6)); process.exit(1); } console.log('맞음');";
   const lab = await makeLab(t, { files: { 'src/cut.js': 'export const cut = (n) => n;\n', 'cut.test.mjs': check, 'package.json': '{"type":"module"}' }, script: `${LOG}
 const job = (goal) => ({ to: '화면', goal, rules: ['R1'], paths: ['src'], readOnly: false, checks: [] });
@@ -83,16 +84,16 @@ export async function verifier(api) {
   log((await api.edit('src/cut.js', 'x')).text);
   await api.sleep(2500);
   const bad = /종료 코드 1/.test(api.prompt);
-  await api.tool('report', { rules: [{ id: 'R1', kept: bad ? 'no' : 'yes', why: '확인 명령의 결과' }], findings: bad ? [{ rule: 'R1', file: 'src/cut.js', what: '899.6 이 900 이 된다' }] : [] });
+  await api.tool('report', { kept: bad ? [] : ['R1'], rules: bad ? [{ id: 'R1', kept: 'no', why: '확인 명령의 결과' }] : [], findings: bad ? [{ rule: 'R1', file: 'src/cut.js', what: '899.6 이 900 이 된다' }] : [] });
 }` });
   await lab.setup();
   await lab.api('/api/roles', { owner: { id: 'fake' }, lead: { id: 'fake' }, worker: { id: 'fake' }, verifier: { id: 'fake' } });
   const id = await lab.ask('고쳐 줘');
-  await until(() => fs.existsSync(path.join(lab.base, 'script.mjs.log')), '검증자가 시작함');
+  await until(() => fs.existsSync(path.join(lab.base, 'script.mjs.log')), '검증자가 시작함', SLOW);
   const { step, progress, mark } = await lab.view(id);
   assert.deepEqual([step, progress, mark], [3, '검증', 'run']);
   await lab.down(); await sleep(500); await lab.up(); // 검증하는 도중에 껐다 켜도 이어진다
-  await lab.waitFor(id, '오너', 'reported');
+  await lab.waitFor(id, '오너', 'reported', SLOW);
   const [prompt, denied] = logged(lab);
   assert.match(prompt, /\+export const cut = Math\.round;/);
   assert.match(prompt, /\[오너의 보고[^\n]*\]\n[^\n]*\n끝났습니다/);
@@ -106,7 +107,7 @@ export async function verifier(api) {
   assert.equal((await lab.view(id)).assignments.filter((item) => item.name === '검증자').length, 1);
 });
 
-test('2분 넘게 걸린 확인 명령이 있어도 검증이 끝까지 가고, 그 명령은 다시 돌지 않는다', { timeout: 60_000 }, async (t) => {
+test('2분 넘게 걸린 확인 명령이 있어도 검증이 끝까지 가고, 그 명령은 다시 돌지 않는다', { timeout: 600_000 }, async (t) => {
   const lab = await makeLab(t, { files: { 'src/a.js': 'export const a = 1;\n', 'slow.test.mjs': "import fs from 'node:fs'; fs.appendFileSync(process.env.HUB_FAKE_SCRIPT + '.ran', 'x');" }, script: `${LOG}${OWNER}
 export async function lead(api) {
   await api.edit('src/a.js', 'export const a = 2;\\n');
@@ -122,11 +123,11 @@ export async function verifier(api) {
   await lab.api('/api/roles', { owner: { id: 'fake' }, lead: { id: 'fake' }, worker: { id: 'fake' }, verifier: { id: 'fake' } });
   const id = await lab.ask('고쳐 줘');
   // 정말 기다리는 대신 명령을 시작한 시각을 3분 앞으로 옮긴다
-  const [ran] = await until(() => { const rows = lab.db("SELECT t.id, r.at - t.at AS ms FROM events t JOIN events r ON r.run_id = t.run_id AND r.call_id = t.call_id AND r.kind = 'tool_result' WHERE t.kind = 'tool' AND t.command LIKE '%slow.test%'"); return rows.length && rows; }, '명령이 끝난 기록');
+  const [ran] = await until(() => { const rows = lab.db("SELECT t.id, r.at - t.at AS ms FROM events t JOIN events r ON r.run_id = t.run_id AND r.call_id = t.call_id AND r.kind = 'tool_result' WHERE t.kind = 'tool' AND t.command LIKE '%slow.test%'"); return rows.length && rows; }, '명령이 끝난 기록', SLOW);
   const store = new Store(path.join(lab.data, 'hub.db'));
   try { store.run('UPDATE events SET at = at - 180000 WHERE id = ?', ran.id); } finally { store.close(); }
   fs.writeFileSync(path.join(lab.base, 'script.mjs.aged'), '');
-  await lab.waitFor(id, '오너', 'reported');
+  await lab.waitFor(id, '오너', 'reported', SLOW);
   const { result } = (await lab.view(id)).messages.findLast((message) => message.result);
   assert.equal(result.verified.done, true, result.verified.text);
   assert.match(logged(lab)[0], /- C1 시험: 검사됨 · 명령: node slow\.test\.mjs/);

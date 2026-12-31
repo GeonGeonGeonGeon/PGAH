@@ -34,11 +34,10 @@
 .yard > header ul { flex: none; display: flex; gap: 11px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
 .yard > header li { display: flex; align-items: center; gap: 3px; color: var(--c); font-variant-numeric: tabular-nums; }
 .yard .hidden-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.yard.slim > header { flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
+.yard.slim > header { right: 8px; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
 .yard.slim > header > div { flex: none; display: flex; align-items: baseline; gap: 8px; }
 .yard.slim > header ul { justify-content: flex-start; gap: 3px; }
 .yard.slim > header li { gap: 2px; margin-right: min(5px, 1.2cqw); }
-.yard.slim > header { right: 8px; }
 
 .train-row { position: absolute; box-sizing: border-box; padding: 1px 4px 0 5px; border: 1.5px solid transparent; border-radius: 8px; font-size: 12px; transition: top .35s linear, height .35s linear; }
 .train-row.need { border-color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }

@@ -15,9 +15,10 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import korean from '@astryxdesign/core/locales/ko-KR.json';
 import { App } from './App.jsx';
+import { Guard } from './Guard.jsx';
 
 createRoot(document.getElementById('root')).render(
   <InternationalizationProvider locale="ko-KR" messages={{ 'ko-KR': korean }}>
-    <Theme theme={neutralTheme} mode="dark"><App /></Theme>
+    <Theme theme={neutralTheme} mode="dark"><Guard name="화면" at="whole"><App /></Guard></Theme>
   </InternationalizationProvider>,
 );
